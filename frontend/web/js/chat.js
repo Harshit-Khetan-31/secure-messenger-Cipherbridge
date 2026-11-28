@@ -6,6 +6,7 @@ import { $, el, icon, toast, scramble, noise, sleep, askPassword, timeLabel, day
 import { api, readError } from "./api.js";
 import * as vault from "./vault.js";
 import * as Sm2 from "./sm2.js";
+import * as ws from "./workspace.js";   // step 11: channels (shares this screen)
 
 const POLL_MS = 2000;
 const KEY_REFRESH_TICKS = 5;      // re-check the open chat's keys every ~10 s
@@ -39,9 +40,11 @@ export function start(username, keys) {
     showEmptyConvo();
     poll();
     pollTimer = setInterval(poll, POLL_MS);
+    ws.start(me, myKeys);
 }
 
 export function stop() {
+    ws.stop();
     clearInterval(pollTimer);
     pollTimer = null;
     for (const p of Object.values(peers)) Crypto.scrub(p.shared);
@@ -57,7 +60,7 @@ export function stop() {
 // ======================================================================
 // Contacts and trust on first use
 // ======================================================================
-function contactStatus(name) {
+export function contactStatus(name) {
     const c = vault.data().contacts[name];
     const p = peers[name];
     if (p && p.status === "bad") return "bad";
@@ -67,7 +70,7 @@ function contactStatus(name) {
 }
 
 // Fetches a contact's public keys and checks them against what we saw the first time.
-async function loadPeer(name, fresh) {
+export async function loadPeer(name, fresh) {
     const cached = peers[name];
     if (cached && !fresh) return cached;
 
@@ -204,7 +207,7 @@ function chatNames() {
     // Include contacts with unread or held messages (e.g. waiting for a key review), even with no history yet.
     const names = new Set([...Object.keys(d.history), ...Object.keys(liveSecrets), ...Object.keys(d.unread)]);
     if (current) names.add(current);
-    return [...names].sort((a, b) => lastTs(b) - lastTs(a));
+    return [...names].filter((n) => !n.startsWith("#")).sort((a, b) => lastTs(b) - lastTs(a));
 }
 
 function lastTs(name) {
@@ -249,7 +252,12 @@ function showEmptyConvo() {
 }
 
 export async function openChat(name) {
+    ws.close();
     current = name;
+    $("peerSub").textContent = "End-to-end encrypted";
+    // Neutral chip until this contact's keys are checked (a channel may have left a green one).
+    $("trustChip").className = "chip chip-warn";
+    $("trustChip").replaceChildren(icon("shield", "icon-sm"), el("span", { text: "Checking" }));
     $("convoEmpty").hidden = true;
     $("convoMain").hidden = false;
     $("peerName").textContent = name;
@@ -371,6 +379,11 @@ export function onType() {
     text.style.height = Math.min(text.scrollHeight, 140) + "px";
     const scan = DLP.scan(text.value);
     $("dlp").hidden = !scan.detected;
+    if (ws.isOpen()) {
+        // Channels have no view-once messages yet, so sensitive data is blocked there (workspace.js send()).
+        if (scan.detected) $("dlpText").textContent = "This looks like " + scan.reasons.join(", ") + ". It can't be posted in a channel: send it in a 1:1 chat as a sensitive message.";
+        return;
+    }
     if (scan.detected) {
         $("dlpText").textContent = "This looks like " + scan.reasons.join(", ") + ". It will be sent as a sensitive, view-once message.";
         setSensitive(true);
@@ -429,6 +442,7 @@ async function sealFor(peer, value, flags, channel) {
 }
 
 export async function send() {
+    if (ws.isOpen()) return ws.send();
     const textBox = $("text");
     const value = textBox.value.trim();
     const peer = current;
@@ -717,6 +731,7 @@ function addSecretCard(sender, m, header, plaintext) {
 // Telegram: seal a message as a 🔒SM2 text, and open one that was pasted
 // ======================================================================
 export async function sealForTelegram() {
+    if (ws.isOpen()) return;
     const textBox = $("text");
     const value = textBox.value.trim();
     const peer = current;
@@ -874,7 +889,7 @@ export function wire() {
         if (!b) return;
         for (const c of $("ttlChips").children) c.setAttribute("aria-pressed", String(c === b));
     });
-    $("trustChip").addEventListener("click", () => openSafety(contactStatus(current) === "changed"));
+    $("trustChip").addEventListener("click", () => ws.isOpen() ? ws.chipClick() : openSafety(contactStatus(current) === "changed"));
     $("safetyConfirm").addEventListener("click", confirmSafety);
     $("safetyLater").addEventListener("click", () => $("safetyDialog").close());
     $("protectClose").addEventListener("click", () => $("protectDialog").close());
@@ -885,6 +900,7 @@ export function wire() {
     $("openForm").addEventListener("submit", (e) => { e.preventDefault(); openPasted(); });
     $("openGo").addEventListener("click", openPasted);
     $("backBtn").addEventListener("click", () => $("appScreen").classList.remove("chat-open"));
+    ws.wire();
     let searchTimer = null;
     $("search").addEventListener("input", () => {
         clearTimeout(searchTimer);
@@ -900,4 +916,14 @@ export function wire() {
     // Browsers slow down timers in background tabs; check straight away when the tab is back.
     document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
     window.addEventListener("focus", () => poll());
+}
+
+// Called by workspace.js when a channel takes over the conversation pane.
+export function leaveForChannel() {
+    current = null;
+    setSensitive(false);                 // channels have no sensitive messages: never carry the toggle over
+    $("bannerSlot").replaceChildren();
+    $("composer").classList.remove("blocked");
+    $("text").disabled = false;
+    renderChatList();
 }

@@ -17,3 +17,11 @@ Checked by running it in the project `.venv`:
 ## SQLite read-only open (attack lab)
 - `sqlite3.connect(Path(p).resolve().as_uri() + "?mode=ro", uri=True)` opens the DB read-only (on Windows the URI
   is `file:///D:/...`). Used by `read_db_messages()` in `attacks/client_sim.py` to simulate a stolen database.
+
+## libsodium for workspaces (step 11, checked in node with the vendored libsodium.js)
+- `crypto_box_seal(msg, x25519Pub)` / `crypto_box_seal_open(ct, pub, priv)` work with the keys from `crypto_kx_keypair()`
+  (both are X25519). A different key pair can't open the box. Used to hand the workspace key to each approved member.
+- `crypto_kdf_derive_from_key(32, n, "GrpKey__", shared)` gives a different key than the `"MsgKey__"` context for the same
+  shared secret and counter, so channel and 1:1 message keys never collide.
+- `crypto_aead_xchacha20poly1305_ietf_*` with associated data `"ws-name"` / `"ch-name"` refuses a name opened under another context.
+- `crypto_generichash(32, bytes)` + base64url (no padding) for `Crypto.keyTag` (first 16 chars, 96 bits) and `Crypto.hashText`.

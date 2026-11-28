@@ -1,0 +1,785 @@
+// Workspaces and channels (step 11): "encrypted Slack for colleges".
+//
+// How it stays end-to-end encrypted:
+// - A channel message is encrypted separately for every member with the SAME pairwise keys as 1:1 chats
+//   ("fan-out"), but with its own key context (Crypto.deriveGroupMessageKey) and its own counters
+//   (vault gout/gseen), so 1:1 chats are not affected at all.
+// - Who is in a workspace or channel comes from a member list ("roster") SIGNED by the admin's identity key.
+//   We only encrypt for people in a roster that passes Crypto.verifyRoster with the admin key WE pinned, and
+//   only if the keys the server gives us match the keys in that signed roster. If the server adds itself,
+//   adds someone else, swaps a member's key or rolls the list back, the app notices and stops using the list.
+// - The admin key is pinned without trusting the server: the invite code carries a tag of the admin's key
+//   (code.tag), or the member verified the admin's safety number. If the server later names a different
+//   admin or key, the workspace is blocked.
+// - Workspace and channel names are encrypted with a workspace key that the admin hands to each approved
+//   member inside the signed roster (sealed box to the member's exchange key). The server stores ciphertext.
+// - The server's channel-message table has no sender column. The sender's name is in the signed envelope
+//   header, which the server can still read at upload time (sealed sender, step 11.5, would hide it).
+// Limits: the workspace key isn't changed when someone is removed (they keep the names they already saw);
+// a server can still freeze or withhold member lists and messages, and sees who is in which channel.
+
+import { $, el, icon, toast, timeLabel, dayLabel, confirmDialog } from "./dom.js";
+import { api, readError } from "./api.js";
+import * as vault from "./vault.js";
+import * as chat from "./chat.js";
+
+const POLL_MS = 2500;
+const REFRESH_MS = 15000;
+const WS_NAME = "ws-name";        // associated data for encrypted names
+const CH_NAME = "ch-name";
+const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;   // the server makes ids like this; anything else is refused
+const enc = (x) => encodeURIComponent(String(x));   // every id that goes into a URL
+
+let me = null;
+let myKeys = null;
+let spaces = {};        // ws id -> { id, admin, role, nameEnc, name, key, roster, status, note, pending: [], channels: { ch id -> channel } }
+let openCh = null;      // id of the channel shown in the conversation pane, or null
+let pollTimer = null;
+let refreshTimer = null;
+let polling = false;
+let refreshing = null;
+let pollRefreshed = false;   // an unknown channel id triggers at most one reload per poll
+
+// ======================================================================
+// Start / stop (called by chat.js)
+// ======================================================================
+export function start(username, keys) {
+    me = username;
+    myKeys = keys;
+    spaces = {};
+    openCh = null;
+    renderList();
+    refresh().then(poll);
+    pollTimer = setInterval(poll, POLL_MS);
+    refreshTimer = setInterval(() => refresh(), REFRESH_MS);
+}
+
+export function stop() {
+    clearInterval(pollTimer);
+    clearInterval(refreshTimer);
+    pollTimer = refreshTimer = null;
+    for (const w of Object.values(spaces)) if (w.key) Crypto.scrub(w.key);
+    spaces = {};
+    openCh = null;
+    me = myKeys = null;
+    const list = $("wsList");
+    if (list) list.replaceChildren();
+}
+
+export function isOpen() { return openCh !== null; }
+
+function d() { return vault.data(); }
+function allChannels() { return Object.values(spaces).flatMap((w) => Object.values(w.channels)); }
+function findChannel(id) { return allChannels().find((c) => c.id === id) || null; }
+function convoId(chId) { return "#" + chId; }   // history key; usernames can't contain "#"
+
+// ======================================================================
+// Loading workspaces, checking signed member lists
+// ======================================================================
+
+function wsRecord(wsId) {
+    return d().ws[wsId] || (d().ws[wsId] = { rv: 0, rh: null, ch: {} });
+}
+
+// The admin identity key for a workspace, pinned on this device. The server's word alone is never enough:
+//  - our own workspace: our own key;
+//  - otherwise the admin's key must match the tag from the invite code we typed (code.tag), or the admin's
+//    safety number must be verified by hand. After that the (admin, key) pair is pinned; any change blocks.
+async function trustedAdminKey(w) {
+    const rec = wsRecord(w.id);
+    let key;
+    if (w.admin === me) {
+        key = myKeys.identity.publicKeyB64;
+    } else {
+        await chat.loadPeer(w.admin, true);
+        const status = chat.contactStatus(w.admin);
+        if (status === "changed" || status === "bad") throw new Error("ADMIN_KEY_CHANGED");
+        key = d().contacts[w.admin].identity;
+    }
+    if (rec.adminIdentity) {
+        if (rec.admin !== w.admin || rec.adminIdentity !== key) throw new Error("ADMIN_SWAPPED");
+        return key;
+    }
+    const confirmed = w.admin === me
+        || (rec.pin && Crypto.keyTag(key) === rec.pin)
+        || chat.contactStatus(w.admin) === "verified";
+    if (!confirmed) throw new Error(rec.pin ? "ADMIN_SWAPPED" : "ADMIN_UNCONFIRMED");
+    rec.admin = w.admin;
+    rec.adminIdentity = key;
+    vault.save();
+    return key;
+}
+
+// Remembers the newest roster version (and its fingerprint) we have seen. Refuses an older version
+// (rollback) and a different list with the same version number.
+function checkVersion(wsId, chId, version, text) {
+    const rec = wsRecord(wsId);
+    const old = chId ? (typeof rec.ch[chId] === "object" ? rec.ch[chId] : { v: 0, h: null }) : { v: rec.rv, h: rec.rh };
+    const h = Crypto.hashText(text);
+    if (version < old.v) throw new Error("ROSTER_ROLLBACK: the server sent an older member list than one we already saw.");
+    if (version === old.v && old.h && old.h !== h) throw new Error("ROSTER_FORKED: two different member lists with the same version.");
+    if (version > old.v || !old.h) {
+        if (chId) rec.ch[chId] = { v: version, h }; else { rec.rv = version; rec.rh = h; }
+        vault.save();
+    }
+}
+
+// Always loads fresh data. If a refresh is already running, this one starts right after it,
+// so a caller never gets results fetched before its own change (e.g. right after approving someone).
+export function refresh() {
+    if (!me) return Promise.resolve();
+    const run = (refreshing || Promise.resolve()).then(() => (me ? doRefresh() : null)).catch(() => {});
+    refreshing = run;
+    run.finally(() => { if (refreshing === run) refreshing = null; });
+    return run;
+}
+
+async function doRefresh() {
+    const resp = await api("/api/ws");
+    if (!resp.ok) return;
+    const { workspaces } = await resp.json();
+    const next = {};
+    for (const w of workspaces) {
+        if (!ID_RE.test(String(w.id))) continue;
+        const old = spaces[w.id];
+        const entry = { id: w.id, admin: w.admin, role: w.role, nameEnc: w.name_enc, name: old ? old.name : null,
+            key: old ? old.key : null, roster: null, status: "ok", note: "", pending: [], channels: {} };
+        next[w.id] = entry;
+        try {
+            await loadWorkspace(entry);
+        } catch (e) {
+            entry.status = "bad";
+            entry.note = problemText(e);
+        }
+    }
+    for (const [id, w] of Object.entries(spaces)) if (!next[id] && w.key) Crypto.scrub(w.key);
+    spaces = next;
+    if (openCh && !findChannel(openCh)) {
+        close();
+        $("convoMain").hidden = true;
+        $("convoEmpty").hidden = false;
+        toast("You are no longer in that channel.");
+    }
+    renderList();
+    if (openCh) paintHeader();
+}
+
+function problemText(e) {
+    const m = String(e && e.message || e);
+    if (m.startsWith("ADMIN_KEY_CHANGED")) return "The admin's security key changed. Review it in your chat with the admin.";
+    if (m.startsWith("ADMIN_SWAPPED")) return "The server now names a different admin or admin key than the one you confirmed. Blocked.";
+    if (m.startsWith("ADMIN_UNCONFIRMED")) return "Confirm the admin first: join again with the full invite code, or verify your safety number with the admin.";
+    if (m.startsWith("ROSTER_FORKED")) return "The server sent two different member lists with the same version. Not using it.";
+    if (m.startsWith("ROSTER_SIGNATURE_INVALID")) return "The member list isn't signed by the admin you trust. Not using it.";
+    if (m.startsWith("ROSTER_ROLLBACK")) return "The server sent an older member list. Not using it.";
+    if (m.startsWith("ROSTER_WRONG_PLACE")) return "The server sent a member list for a different place. Not using it.";
+    if (m.startsWith("ROSTER_")) return "The member list is damaged. Not using it.";
+    if (m.startsWith("NAME_SWAPPED")) return "The server changed this name. Not using it.";
+    return "Couldn't load this workspace.";
+}
+
+async function loadWorkspace(w) {
+    const adminKey = await trustedAdminKey(w);
+    const r = await api(`/api/ws/${enc(w.id)}/roster`);
+    if (r.status === 404) { w.status = "waiting"; w.note = "Waiting for " + w.admin + " to approve you."; return; }
+    if (!r.ok) throw new Error(await readError(r));
+    const signed = await r.json();
+    const roster = Crypto.verifyRoster(signed.roster, signed.signature, adminKey, "ws", w.id);
+    checkVersion(w.id, null, roster.version, signed.roster);
+    if (roster.nameEnc !== w.nameEnc) throw new Error("NAME_SWAPPED");
+    w.roster = roster;
+    const mine = roster.members.find((m) => m.u === me);
+    if (!mine || !roster.keys || !roster.keys[me]) {
+        w.status = "waiting";
+        w.note = "Waiting for " + w.admin + " to approve you.";
+        return;
+    }
+    if (mine.id !== myKeys.identity.publicKeyB64) throw new Error("ROSTER_DAMAGED: my key in the list isn't mine");
+    if (!w.key) w.key = Crypto.openSealed(roster.keys[me], myKeys.exchange.publicKey, myKeys.exchange.privateKey);
+    w.name = Crypto.openText(w.key, w.nameEnc, WS_NAME);
+
+    if (w.role === "admin") {
+        const mr = await api(`/api/ws/${enc(w.id)}/members`);
+        if (mr.ok) {
+            const listed = new Set(roster.members.map((m) => m.u));
+            w.pending = (await mr.json()).members.map((m) => m.username).filter((u) => !listed.has(u));
+        }
+    }
+
+    const cr = await api(`/api/ws/${enc(w.id)}/channels`);
+    if (!cr.ok) return;
+    for (const c of (await cr.json()).channels) {
+        if (!ID_RE.test(String(c.id))) continue;
+        const ch = { id: c.id, ws: w.id, nameEnc: c.name_enc, name: null, roster: null, status: "ok", note: "" };
+        w.channels[c.id] = ch;
+        try {
+            const rr = await api(`/api/channels/${enc(c.id)}/roster`);
+            if (!rr.ok) throw new Error("ROSTER_DAMAGED: none yet");
+            const s = await rr.json();
+            const cro = Crypto.verifyRoster(s.roster, s.signature, adminKey, "ch", c.id);
+            if (cro.ws !== w.id) throw new Error("ROSTER_WRONG_PLACE");
+            if (cro.nameEnc !== c.name_enc) throw new Error("NAME_SWAPPED");
+            checkVersion(w.id, c.id, cro.version, s.roster);
+            if (!cro.members.some((m) => m.u === me)) throw new Error("ROSTER_DAMAGED: I'm not in it");
+            ch.name = Crypto.openText(w.key, c.name_enc, CH_NAME);
+            ch.roster = cro;
+        } catch (e) {
+            ch.status = "bad";
+            ch.note = problemText(e);
+        }
+    }
+}
+
+// ======================================================================
+// Admin actions: create, invite, approve, remove, channel members
+// ======================================================================
+function memberEntry(u, bundle) {
+    return { u, id: bundle.identity_pubkey, x: bundle.exchange_pubkey };
+}
+
+function myEntry() {
+    return { u: me, id: myKeys.identity.publicKeyB64, x: myKeys.exchange.publicKeyB64 };
+}
+
+// Builds, signs and uploads a member list. `extra` holds scope-specific fields.
+async function putRoster(path, scope, id, version, members, extra, channelMembers) {
+    const roster = Object.assign({ type: "sm2-roster", scope, id, version, admin: me,
+        adminIdentity: myKeys.identity.publicKeyB64, members, issued: Date.now() }, extra);
+    const text = JSON.stringify(roster);
+    const body = { version, roster: text, signature: Crypto.signText(myKeys.identity.privateKey, text) };
+    if (channelMembers) body.members = channelMembers;
+    const resp = await api(path, { method: "PUT", body: JSON.stringify(body) });
+    if (!resp.ok) throw new Error(await readError(resp));
+}
+
+function wsRosterExtra(w, members) {
+    const keys = {};
+    for (const m of members) keys[m.u] = Crypto.sealToKey(m.x, w.key);
+    return { nameEnc: w.nameEnc, keys };
+}
+
+async function createWorkspace() {
+    const name = await promptText({ title: "New workspace", text: "For example your department or the exam cell. The name is encrypted: the server never sees it.",
+        placeholder: "Workspace name", ok: "Create" });
+    if (!name) return;
+    const key = Crypto.randomKey();
+    const nameEnc = Crypto.sealText(key, name, WS_NAME);
+    const resp = await api("/api/ws", { method: "POST", body: JSON.stringify({ name_enc: nameEnc }) });
+    if (!resp.ok) { Crypto.scrub(key); return toast(await readError(resp), "danger"); }
+    const { id } = await resp.json();
+    Object.assign(wsRecord(id), { admin: me, adminIdentity: myKeys.identity.publicKeyB64 });
+    const w = { id, key, nameEnc };
+    const members = [myEntry()];
+    try {
+        await putRoster(`/api/ws/${enc(id)}/roster`, "ws", id, 1, members, wsRosterExtra(w, members));
+    } catch (e) { return toast(e.message, "danger"); }
+    toast("Workspace created. Invite people with a code.");
+    await refresh();
+    openWorkspace(id);
+}
+
+async function joinWorkspace() {
+    const full = await promptText({ title: "Join a workspace", text: "Type the whole invite code the admin gave you (it has a dot in it). The part after the dot lets your app check the admin's key. After you join, the admin approves you.",
+        placeholder: "Invite code", ok: "Join" });
+    if (!full) return;
+    const dot = full.trim().lastIndexOf(".");
+    const code = dot > 0 ? full.trim().slice(0, dot) : "";
+    const tag = dot > 0 ? full.trim().slice(dot + 1) : "";
+    if (!code || !/^[A-Za-z0-9_-]{16}$/.test(tag)) return toast("That invite code is incomplete. Ask the admin for the whole code, including the part after the dot.", "danger");
+    const resp = await api("/api/ws/join", { method: "POST", body: JSON.stringify({ code }) });
+    if (!resp.ok) return toast(await readError(resp), "danger");
+    const { id } = await resp.json();
+    const rec = wsRecord(id);
+    if (!rec.adminIdentity) { rec.pin = tag; vault.save(); }
+    await refresh();
+    const w = spaces[id];
+    toast(w && w.status === "ok" ? "You're in." : "Joined. Waiting for the admin to approve you.");
+    if (w) openWorkspace(id);
+}
+
+async function invite(w) {
+    const resp = await api(`/api/ws/${enc(w.id)}/invites`, { method: "POST" });
+    if (!resp.ok) return toast(await readError(resp), "danger");
+    const { code: serverCode, expires_at } = await resp.json();
+    // code.tag: the tag lets the new member check MY key without trusting the server.
+    const code = serverCode + "." + Crypto.keyTag(myKeys.identity.publicKeyB64);
+    const codeBox = el("pre", { class: "wire invite-code", text: code });
+    showPanel("Invite code for " + w.name,
+        "Share this code with the people you want to add. It works 50 times for 7 days. After they join, approve each one here.",
+        [codeBox, el("p", { class: "field-hint", text: "Expires " + expires_at + " (server time)." })],
+        [btn("Copy", "quiet", async () => {
+            try { await navigator.clipboard.writeText(code); toast("Invite code copied."); } catch (e) { toast("Select the code and copy it by hand."); }
+        }), btn("Done", "primary", closePanel)]);
+}
+
+async function approve(w, u) {
+    let p;
+    try { p = await chat.loadPeer(u, true); } catch (e) { return toast(e.message, "danger"); }
+    const status = chat.contactStatus(u);
+    if (status === "changed" || status === "bad" || !p.bundle) return toast(u + "'s key needs your review first (open your chat with " + u + ").", "danger");
+    const ok = await confirmDialog({ title: "Approve " + u + "?",
+        text: "Your safety number with " + u + " is " + p.fingerprint + ". If you can, compare it with " + u + " in person first. Approving gives " + u + " the workspace key so they can see channel names and be added to channels.",
+        ok: "Approve" });
+    if (!ok) return;
+    const members = [...w.roster.members.filter((m) => m.u !== u), memberEntry(u, p.bundle)];
+    try {
+        await putRoster(`/api/ws/${enc(w.id)}/roster`, "ws", w.id, w.roster.version + 1, members, wsRosterExtra(w, members));
+    } catch (e) { return toast(e.message, "danger"); }
+    toast(u + " approved.");
+    await refresh();
+    openWorkspace(w.id);
+}
+
+async function removeMember(w, u) {
+    const ok = await confirmDialog({ title: "Remove " + u + "?", danger: true, ok: "Remove",
+        text: u + " is removed from this workspace and every channel in it, and can't join again. New messages are no longer encrypted for them. Messages they already received stay on their device." });
+    if (!ok) return;
+    const resp = await api(`/api/ws/${enc(w.id)}/members/${enc(u)}`, { method: "DELETE" });
+    if (!resp.ok && resp.status !== 404) return toast(await readError(resp), "danger");
+    try {
+        if (w.roster && w.roster.members.some((m) => m.u === u)) {
+            const members = w.roster.members.filter((m) => m.u !== u);
+            await putRoster(`/api/ws/${enc(w.id)}/roster`, "ws", w.id, w.roster.version + 1, members, wsRosterExtra(w, members));
+        }
+        for (const ch of Object.values(w.channels)) {
+            if (ch.roster && ch.roster.members.some((m) => m.u === u)) {
+                const members = ch.roster.members.filter((m) => m.u !== u);
+                await putRoster(`/api/channels/${enc(ch.id)}/roster`, "ch", ch.id, ch.roster.version + 1, members,
+                    { ws: w.id, nameEnc: ch.nameEnc }, members.map((m) => m.u));
+            }
+        }
+    } catch (e) { toast("Removed, but a member list couldn't be updated: " + e.message, "danger"); }
+    toast(u + " removed.");
+    await refresh();
+    openWorkspace(w.id);
+}
+
+async function createChannel(w) {
+    const name = await promptText({ title: "New channel in " + w.name, text: "For example “exam papers” or “placements”. You choose who is in it next.",
+        placeholder: "Channel name", ok: "Next" });
+    if (!name) return;
+    const members = await pickMembers(w, "Who is in “" + name + "”?", [me]);
+    if (!members) return;
+    const nameEnc = Crypto.sealText(w.key, name, CH_NAME);
+    const resp = await api(`/api/ws/${enc(w.id)}/channels`, { method: "POST", body: JSON.stringify({ name_enc: nameEnc }) });
+    if (!resp.ok) return toast(await readError(resp), "danger");
+    const { id } = await resp.json();
+    try {
+        await putRoster(`/api/channels/${enc(id)}/roster`, "ch", id, 1, members, { ws: w.id, nameEnc }, members.map((m) => m.u));
+    } catch (e) { return toast(e.message, "danger"); }
+    closePanel();
+    await refresh();
+    openChannel(id);
+}
+
+async function editChannelMembers(ch) {
+    const w = spaces[ch.ws];
+    const members = await pickMembers(w, "Who is in #" + ch.name + "?", ch.roster.members.map((m) => m.u));
+    if (!members) return;
+    try {
+        await putRoster(`/api/channels/${enc(ch.id)}/roster`, "ch", ch.id, ch.roster.version + 1, members,
+            { ws: w.id, nameEnc: ch.nameEnc }, members.map((m) => m.u));
+    } catch (e) { return toast(e.message, "danger"); }
+    toast("Channel members updated.");
+    await refresh();
+    if (openCh === ch.id) { paintHeader(); renderThread(); }
+}
+
+// Checkbox list of approved workspace members. Resolves to roster entries (from the signed workspace list), or null.
+function pickMembers(w, title, checked) {
+    return new Promise((resolve) => {
+        const boxes = w.roster.members.map((m) => {
+            const box = el("input", { type: "checkbox" });
+            box.checked = checked.includes(m.u) || m.u === me;
+            box.disabled = m.u === me;
+            return { m, box, row: el("label", { class: "panel-check" }, box, el("span", { text: m.u + (m.u === me ? " (you, admin)" : "") })) };
+        });
+        let done = false;
+        const finish = (v) => { if (!done) { done = true; closePanel(); resolve(v); } };
+        showPanel(title, "Only people you approved for this workspace can be added. Messages are encrypted for exactly these people.",
+            boxes.map((b) => b.row),
+            [btn("Cancel", "quiet", () => finish(null)), btn("Save", "primary", () => finish(boxes.filter((b) => b.box.checked).map((b) => b.m)))],
+            () => finish(null));
+    });
+}
+
+// ======================================================================
+// Sidebar
+// ======================================================================
+function renderList() {
+    const list = $("wsList");
+    if (!list || !me) return;
+    const ids = Object.keys(spaces);
+    if (!ids.length) {
+        list.replaceChildren(el("p", { class: "list-empty", text: "No workspaces yet. Create one, or join with an invite code." }));
+        return;
+    }
+    list.replaceChildren(...ids.map((id) => {
+        const w = spaces[id];
+        const head = el("button", { class: "ws-name", onclick: async () => { await refresh(); openWorkspace(id); } },
+            icon("users", "icon-sm"),
+            el("span", { class: "grow", text: w.name || "Workspace" }),
+            w.pending.length ? el("span", { class: "wait", text: w.pending.length + " waiting" }) : null,
+            w.role === "admin" ? el("span", { class: "tag", text: "admin" }) : null);
+        const rows = [head];
+        if (w.status !== "ok") rows.push(el("p", { class: "ws-note" + (w.status === "bad" ? " danger" : ""), text: w.note }));
+        for (const ch of Object.values(w.channels)) {
+            const unread = d().unread[convoId(ch.id)];
+            rows.push(el("button", { class: "ch-item", "aria-current": String(ch.id === openCh), onclick: () => openChannel(ch.id) },
+                icon(ch.status === "ok" ? "hash" : "alert", "icon-sm"),
+                el("span", { class: "name", text: ch.name || "channel" }),
+                unread ? el("span", { class: "unread", "aria-label": "Unread" }) : el("span")));
+        }
+        return el("div", { class: "ws-group" }, ...rows);
+    }));
+}
+
+// ======================================================================
+// Workspace panel (members, approvals, invite)
+// ======================================================================
+function trustLine(u) {
+    if (u === me) return el("span", { text: "You" });
+    const s = chat.contactStatus(u);
+    if (s === "verified") return el("span", { class: "ok", text: "Safety number verified" });
+    if (s === "changed" || s === "bad") return el("span", { class: "danger", text: "Security key changed: review" });
+    return el("span", { class: "warn", text: "Safety number not verified yet" });
+}
+
+function openWorkspace(id) {
+    const w = spaces[id];
+    if (!w) return;
+    if (w.status !== "ok") {
+        return showPanel(w.name || "Workspace", w.note + (w.status === "waiting"
+            ? " Ask them to open the workspace and approve you. You can compare your safety number with " + w.admin + " in your chat with them."
+            : ""), [], [btn("Chat with " + w.admin, "quiet", () => { closePanel(); chat.openChat(w.admin); }), btn("Close", "primary", closePanel)]);
+    }
+    const rows = [];
+    if (w.role === "admin" && w.pending.length) {
+        rows.push(el("div", { class: "panel-head", text: "Waiting for your approval" }));
+        for (const u of w.pending) {
+            rows.push(el("div", { class: "panel-row" },
+                el("div", { class: "who-line" }, el("strong", { text: u }), el("span", { text: "Joined with an invite code" })),
+                el("div", { class: "acts" }, btn("Remove", "quiet", () => removeMember(w, u)), btn("Approve", "primary", () => approve(w, u)))));
+        }
+    }
+    rows.push(el("div", { class: "panel-head", text: "Members (signed by " + w.admin + ", list version " + w.roster.version + ")" }));
+    for (const m of w.roster.members) {
+        const acts = [];
+        if (m.u !== me) acts.push(btn("Verify", "quiet", () => { closePanel(); chat.openChat(m.u); }));
+        if (w.role === "admin" && m.u !== me) acts.push(btn("Remove", "quiet", () => removeMember(w, m.u)));
+        rows.push(el("div", { class: "panel-row" },
+            el("div", { class: "who-line" }, el("strong", { text: m.u + (m.u === w.admin ? " (admin)" : "") }), trustLine(m.u)),
+            el("div", { class: "acts" }, ...acts)));
+    }
+    const actions = w.role === "admin"
+        ? [btn("Invite", "quiet", () => invite(w)), btn("New channel", "quiet", () => createChannel(w)), btn("Close", "primary", closePanel)]
+        : [btn("Close", "primary", closePanel)];
+    showPanel(w.name, "Only these people can be added to channels. The list is signed by " + w.admin + ": if the server changes it, your app notices and stops using it.", rows, actions);
+}
+
+// ======================================================================
+// Channel conversation
+// ======================================================================
+export function close() {
+    if (openCh === null) return;
+    openCh = null;
+    $("sealBtn").hidden = false;
+    $("sensitiveBtn").hidden = false;
+    renderList();
+}
+
+export function openChannel(id) {
+    const ch = findChannel(id);
+    if (!ch) return;
+    chat.leaveForChannel();
+    openCh = id;
+    delete d().unread[convoId(id)];
+    vault.save();
+    $("convoEmpty").hidden = true;
+    $("convoMain").hidden = false;
+    $("sealBtn").hidden = true;          // Telegram sealing is for 1:1 chats only
+    $("sensitiveBtn").hidden = true;     // sensitive / view-once messages are 1:1 only for now
+    $("options").hidden = true;
+    $("dlp").hidden = true;
+    paintHeader();
+    renderThread();
+    renderList();
+    $("appScreen").classList.add("chat-open");
+    $("text").focus({ preventScroll: true });
+}
+
+function paintHeader() {
+    const ch = findChannel(openCh);
+    if (!ch) return;
+    const w = spaces[ch.ws];
+    $("peerName").textContent = "#" + (ch.name || "channel");
+    $("peerAvatar").textContent = "#";
+    const n = ch.roster ? ch.roster.members.length : 0;
+    $("peerSub").textContent = (w.name || "Workspace") + " · " + n + " member" + (n === 1 ? "" : "s") + " · end-to-end encrypted";
+    const chip = $("trustChip");
+    const ok = ch.status === "ok";
+    chip.className = ok ? "chip chip-ok" : "chip chip-danger";
+    chip.dataset.state = ok ? "ws-ok" : "ws-bad";
+    chip.replaceChildren(icon(ok ? "users" : "alert", "icon-sm"), el("span", { text: ok ? "Signed member list" : "Member list problem" }));
+    $("text").disabled = !ok;
+    $("composer").classList.toggle("blocked", !ok);
+    $("bannerSlot").replaceChildren(ok ? "" : el("div", { class: "banner banner-danger", role: "alert" }, icon("alert"),
+        el("div", {}, el("strong", { text: "Sending is paused" }), el("p", { text: ch.note }))));
+}
+
+export function chipClick() {
+    const ch = findChannel(openCh);
+    if (!ch) return;
+    const w = spaces[ch.ws];
+    if (!ch.roster) return showPanel("#" + (ch.name || "channel"), ch.note, [], [btn("Close", "primary", closePanel)]);
+    const rows = ch.roster.members.map((m) => el("div", { class: "panel-row" },
+        el("div", { class: "who-line" }, el("strong", { text: m.u + (m.u === w.admin ? " (admin)" : "") }), trustLine(m.u)),
+        el("div", { class: "acts" }, m.u !== me ? btn("Verify", "quiet", () => { closePanel(); chat.openChat(m.u); }) : null)));
+    const actions = [btn("Close", "primary", closePanel)];
+    if (w.role === "admin") actions.unshift(btn("Change members", "quiet", () => { closePanel(); editChannelMembers(ch); }));
+    showPanel("#" + ch.name, "Each message is encrypted separately for each of these people. The list is signed by " + w.admin +
+        " (version " + ch.roster.version + "): if the server adds anyone, your app refuses the list. Verify safety numbers to be sure the keys are really theirs.", rows, actions);
+}
+
+function renderThread() {
+    const items = d().history[convoId(openCh)] || [];
+    const nodes = [];
+    let lastDay = null;
+    let lastFrom = null;
+    for (const item of items) {
+        const day = dayLabel(item.ts);
+        if (day !== lastDay) { nodes.push(el("div", { class: "day", text: day })); lastDay = day; lastFrom = null; }
+        nodes.push(renderItem(item, lastFrom));
+        lastFrom = item.kind === "notice" ? null : (item.dir === "in" ? item.from : me);
+    }
+    if (!nodes.length) {
+        nodes.push(el("div", { class: "thread-empty" },
+            el("p", { text: "No messages in this channel yet." }),
+            el("p", { text: "Each message you send is encrypted separately for every member." })));
+    }
+    $("thread").replaceChildren(...nodes);
+    $("thread").scrollTop = $("thread").scrollHeight;
+}
+
+function renderItem(item, lastFrom) {
+    if (item.kind === "notice") {
+        return el("div", { class: "notice" + (item.tone === "neutral" ? " neutral" : ""), role: item.tone === "neutral" ? null : "alert" },
+            icon(item.tone === "neutral" ? "info" : "alert", "icon-sm"), el("span", { text: item.text }));
+    }
+    const label = item.dir === "out" ? "Encrypted for " + item.n + " member" + (item.n === 1 ? "" : "s") : "Encrypted, signed by " + item.from;
+    return el("div", { class: "msg " + item.dir },
+        item.dir === "in" && item.from !== lastFrom ? el("div", { class: "from", text: item.from }) : null,
+        el("div", { class: "bubble", text: item.text }),
+        el("div", { class: "meta" }, el("span", { text: timeLabel(item.ts) }), icon("lock", "icon-sm lock"), el("span", { text: label })));
+}
+
+function addToChannel(chId, item) {
+    vault.addHistory(convoId(chId), item);
+    if (chId === openCh) {
+        $("thread").querySelector(".thread-empty")?.remove();
+        const items = d().history[convoId(chId)];
+        const prev = items.length > 1 ? items[items.length - 2] : null;
+        const lastFrom = !prev || prev.kind === "notice" ? null : (prev.dir === "in" ? prev.from : me);
+        $("thread").append(renderItem(item, lastFrom));
+        $("thread").scrollTop = $("thread").scrollHeight;
+    } else {
+        d().unread[convoId(chId)] = true;
+    }
+}
+
+// ---------- sending: one envelope per member ----------
+export async function send() {
+    const ch = findChannel(openCh);
+    const box = $("text");
+    const value = box.value.trim();
+    if (!ch || !value) return;
+    if (ch.status !== "ok" || !ch.roster) return toast("Not sent: " + (ch.note || "the member list isn't ready."), "danger");
+    const scan = DLP.scan(value);
+    if (scan.detected) {
+        return toast("This looks like " + scan.reasons.join(", ") + ". Channels can't send view-once messages yet: send it in a 1:1 chat as a sensitive message.", "danger");
+    }
+    $("sendBtn").disabled = true;
+    try {
+        const items = [];
+        const skipped = [];
+        const ts = Date.now();
+        for (const m of ch.roster.members) {
+            if (m.u === me) continue;
+            let p;
+            try { p = await chat.loadPeer(m.u, true); } catch (e) { skipped.push(m.u); continue; }
+            const status = chat.contactStatus(m.u);
+            // The key the server gives us must be the key in the admin-signed list, and one we trust.
+            if (status === "changed" || status === "bad" || !p.shared || p.bundle.identity_pubkey !== m.id || p.bundle.exchange_pubkey !== m.x) {
+                skipped.push(m.u);
+                continue;
+            }
+            const counter = (d().gout[m.u] || 0) + 1;
+            d().gout[m.u] = counter;
+            const header = { version: 2, sender: me, recipient: m.u, counter, timestamp: ts, group: { ws: ch.ws, ch: ch.id, rv: ch.roster.version } };
+            const key = Crypto.deriveGroupMessageKey(p.shared, counter);
+            const env = Crypto.encryptEnvelope(myKeys.identity.privateKey, key, JSON.stringify({ t: "text", text: value }), header);
+            Crypto.scrub(key);
+            items.push({ recipient: m.u, payload: JSON.stringify({ header, nonce: env.nonceB64, ciphertext: env.ciphertextB64, signature: env.signatureB64 }) });
+        }
+        vault.save();
+        if (items.length) {
+            const resp = await api(`/api/channels/${enc(ch.id)}/messages`, { method: "POST", body: JSON.stringify({ items }) });
+            if (resp.status === 400 && !send.retrying) {
+                // The member list changed since we last loaded it (someone was removed). Reload it and try once more.
+                send.retrying = true;
+                try { await refresh(); if (findChannel(ch.id)) return await send(); return toast("You are no longer in that channel.", "danger"); }
+                finally { send.retrying = false; }
+            }
+            if (!resp.ok) return toast("Not sent. " + await readError(resp), "danger");
+        }
+        box.value = "";
+        box.style.height = "auto";
+        addToChannel(ch.id, { dir: "out", text: value, ts, n: items.length });
+        if (skipped.length) {
+            addToChannel(ch.id, { kind: "notice", tone: "danger", ts: Date.now(),
+                text: "Not sent to " + skipped.join(", ") + ": their key doesn't match the signed member list or needs your review. Open your chat with them to check." });
+        }
+        vault.save();
+    } finally {
+        $("sendBtn").disabled = false;
+    }
+}
+
+// ---------- receiving ----------
+async function poll() {
+    if (polling || !me) return;
+    polling = true;
+    try {
+        const resp = await api("/api/channels/inbox");
+        if (!resp.ok) return;
+        const { messages } = await resp.json();
+        let changed = false;
+        pollRefreshed = false;
+        for (const m of messages) {
+            const id = "c" + m.id + "@" + m.created_at;
+            if (vault.isProcessed(id)) continue;
+            if (await handleIncoming(m, id)) changed = true;
+        }
+        if (changed) renderList();
+    } catch (e) {
+        /* the 1:1 poll shows connection problems */
+    } finally {
+        polling = false;
+    }
+}
+
+function drop(m, id, chId, text) {
+    if (chId && findChannel(chId)) addToChannel(chId, { kind: "notice", tone: "danger", text, ts: Date.now() });
+    finish(m, id);
+    return true;
+}
+
+function finish(m, id) {
+    vault.markProcessed(id);
+    if (vault.flush()) api(`/api/channels/messages/${enc(m.id)}`, { method: "DELETE" }).catch(() => {});
+}
+
+// Returns true if something changed on screen.
+async function handleIncoming(m, id) {
+    let env;
+    try { env = JSON.parse(m.payload); } catch (e) { env = null; }
+    const header = env && env.header;
+    if (!header || header.version !== 2 || !header.group) return drop(m, id, null, "");
+    let ch = findChannel(m.channel_id);
+    if (!ch && !pollRefreshed) { pollRefreshed = true; await refresh(); ch = findChannel(m.channel_id); }
+    if (!ch) return drop(m, id, null, "");
+    if (header.group.ch !== ch.id || header.group.ws !== ch.ws) {
+        return drop(m, id, ch.id, "Dropped a message that was made for a different channel.");
+    }
+    if (header.recipient !== me) return drop(m, id, ch.id, "Dropped a message that was addressed to someone else.");
+    if (!ch.roster) return false;               // wait until the member list checks out
+    const sender = header.sender;
+    const entry = ch.roster.members.find((x) => x.u === sender);
+    if (!entry || sender === me) return drop(m, id, ch.id, "Dropped a message from someone who isn't in the signed member list.");
+
+    let p;
+    try { p = await chat.loadPeer(sender, true); } catch (e) { return false; }
+    const status = chat.contactStatus(sender);
+    if (status === "changed") return false;    // hold it until the key change is reviewed (like 1:1)
+    if (status === "bad" || !p.shared || p.bundle.identity_pubkey !== entry.id || p.bundle.exchange_pubkey !== entry.x) {
+        return drop(m, id, ch.id, "Dropped a message from " + sender + ": their key doesn't match the signed member list.");
+    }
+    const seen = d().gseen[sender] || 0;
+    if (!Number.isInteger(header.counter) || header.counter <= seen) {
+        return drop(m, id, ch.id, "Blocked a replayed message from " + sender + " (message number " + header.counter + " was already used).");
+    }
+    const key = Crypto.deriveGroupMessageKey(p.shared, header.counter);
+    let body;
+    try {
+        // The signature is checked against the key in the ADMIN-SIGNED list, not just what the server says.
+        body = JSON.parse(Crypto.decryptEnvelope(entry.id, key, env.nonce, env.ciphertext, header, env.signature));
+    } catch (e) {
+        return drop(m, id, ch.id, "A message from " + sender + " failed its tamper check and was dropped.");
+    } finally {
+        Crypto.scrub(key);
+    }
+    d().gseen[sender] = header.counter;
+    if (!body || body.t !== "text" || typeof body.text !== "string") return drop(m, id, ch.id, "Dropped a message in a format this app doesn't know.");
+    addToChannel(ch.id, { dir: "in", from: sender, text: body.text, ts: Number.isFinite(header.timestamp) ? header.timestamp : Date.now() });
+    finish(m, id);
+    return true;
+}
+
+// ======================================================================
+// Small dialog helpers (text question, panel)
+// ======================================================================
+function btn(text, kind, onclick) {
+    return el("button", { class: "btn btn-" + kind, onclick }, el("span", { text }));
+}
+
+let panelCancel = null;
+
+function showPanel(title, text, rows, actions, onCancel) {
+    const dlg = $("panelDialog");
+    $("panelTitle").textContent = title;
+    $("panelText").textContent = text;
+    $("panelBody").replaceChildren(...rows);
+    $("panelActions").replaceChildren(...actions);
+    panelCancel = onCancel || null;
+    dlg.oncancel = (e) => { e.preventDefault(); const f = panelCancel; closePanel(); if (f) f(); };
+    if (!dlg.open) dlg.showModal();
+}
+
+function closePanel() {
+    panelCancel = null;
+    const dlg = $("panelDialog");
+    if (dlg.open) dlg.close();
+}
+
+function promptText({ title, text, placeholder, ok }) {
+    return new Promise((resolve) => {
+        const dlg = $("textDialog");
+        const input = $("textInput");
+        $("textTitle").textContent = title;
+        $("textText").textContent = text;
+        $("textHint").textContent = "";
+        input.value = "";
+        input.placeholder = placeholder || "";
+        $("textOk").textContent = ok || "Continue";
+        const finish = (v) => { $("textOk").onclick = $("textCancel").onclick = $("textForm").onsubmit = dlg.oncancel = null; dlg.close(); resolve(v); };
+        const submit = () => {
+            const v = input.value.trim();
+            if (!v) { $("textHint").textContent = "Type something first."; return; }
+            finish(v);
+        };
+        $("textOk").onclick = submit;
+        $("textForm").onsubmit = (e) => { e.preventDefault(); submit(); };
+        $("textCancel").onclick = () => finish(null);
+        dlg.oncancel = (e) => { e.preventDefault(); finish(null); };
+        dlg.showModal();
+        input.focus();
+    });
+}
+
+// ======================================================================
+// Wiring (once)
+// ======================================================================
+export function wire() {
+    $("wsNewBtn").addEventListener("click", () => createWorkspace().catch((e) => toast(e.message, "danger")));
+    $("wsJoinBtn").addEventListener("click", () => joinWorkspace().catch((e) => toast(e.message, "danger")));
+}

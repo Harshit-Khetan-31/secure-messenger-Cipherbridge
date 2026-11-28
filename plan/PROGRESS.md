@@ -40,6 +40,20 @@ Current sub-step: 11.1 contract + backend. Plan and reasons: `plan/IDEAS.md`, DE
   Security review fixes: removal bans the user and cancels invite codes; caps on workspaces (20/admin), channels (100),
   members (200), unread channel messages (1000 per person), 1 MB per send, 200 MB files per channel; atomic invite redemption;
   upload disk write off the event loop. Later: delete blobs when a channel/workspace is deleted (no delete route yet).
+- 11.2 done: `frontend/web/js/workspace.js` (sidebar Workspaces, create/join/invite/approve/remove,
+  admin-signed member lists, encrypted names, fan-out send, receive with roster + key + replay checks), small hooks in
+  `chat.js`/`vault.js`/`index.html`/`app.css`, new crypto.js helpers (group key context, signText/verifyText, sealed box,
+  sealText/openText, verifyRoster). Attack 12 (server adds fake member, 4 tricks). Suite 12/12 PASS; browser test with
+  3 users passes; old 1:1 browser test passes; mutation check: attack 12 fails if the roster signature check is removed.
+  Frontend review fixed: ids from the server are format-checked and URL-encoded; a vanished channel restores the 1:1
+  buttons; the trust chip resets when leaving a channel; the sensitive toggle never carries into a channel; one reload per
+  poll for unknown channels; sender timestamps must be numbers.
+  Crypto audit fixed: the admin key is pinned without trusting the server (invite code is "code.tag" with a tag of the admin's
+  key, or a verified safety number); a different admin/key later blocks the workspace; same-version-but-different member
+  lists are refused; channel names are decrypted only after their list checks out; honest wording in comments and UI.
+  Attack 12 now also covers "server names a fake admin". Suite 12/12 PASS, both browser tests pass.
+  Known limits (documented, not fixed): the workspace key isn't changed on removal; a server can freeze or withhold lists;
+  1:1 and channel keys are the same in both directions of a pair (random nonces keep this safe; per-direction keys = later).
 
 Presentation on 2026-11-28: `python scripts\run_demo.py`, then follow `docs/DEMO.md`. User still to do: one rehearsal,
 a screen recording as backup, print `docs/RESULTS.md`. After the presentation: step 9 (public deployment).

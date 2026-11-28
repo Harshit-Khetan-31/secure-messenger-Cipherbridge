@@ -27,3 +27,9 @@ Format: date, decision, why, alternatives considered.
   time but doesn't store who sent it (metadata minimisation, and the base for sealed sender). The 1:1 `messages` table is unchanged.
 - **2026-11-29: Floci now, real AWS later.** File storage has a local-disk backend and an S3 backend tested against Floci;
   the real AWS free tier comes with the public launch by changing only the endpoint.
+- **2026-11-29: The admin key is pinned from the invite code, not from the server.** Invite codes are `code.tag`: the server
+  only sees `code`; `tag` is the first 16 base64url characters of BLAKE2b(admin identity key). A new member's app accepts the
+  admin only if the key matches the tag (or the admin's safety number was verified by hand), then pins (admin, key).
+  Found by the crypto audit; alternative (plain trust on first use) let a malicious server name its own admin.
+- **2026-11-29: Not done in 11.2, documented as limits:** no workspace-key rotation on removal (names can't be re-encrypted
+  without a rename route), no per-direction keys (pre-existing in 1:1 too; random nonces keep it safe), server can freeze lists.

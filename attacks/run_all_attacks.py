@@ -32,6 +32,7 @@ import test_telegram_view
 import test_session_theft
 import test_xss
 import test_channel_removed_member
+import test_roster_forgery
 
 SERVER_URL = os.environ.get("SERVER_BASE", "http://127.0.0.1:8000")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -80,6 +81,7 @@ def run_suite():
         test_session_theft,
         test_xss,
         test_channel_removed_member,
+        test_roster_forgery,
     ]
 
     results = []
@@ -170,6 +172,10 @@ def write_results_markdown(results):
         f.write("\n### Attack 11: Removed Member Reads a Channel\n")
         f.write("- **Client v1 Result**: `outsider reads it`. v1 has no channels or access control, so anyone who knows a name reads that person's inbox; removing someone from a group means nothing.\n")
         f.write("- **Client v2 Defense**: `locked out (404)`. Workspace channels have a member list set only by the workspace admin. After Mallory is removed she can't read the channel inbox (messages waiting for her are deleted), the roster or the encrypted files, and can't post or upload. Removal cancels open invite codes and bans her from the workspace, so neither the old code nor a new one lets her back in. An outsider with the ids gets the same 404, and a request without a login gets 401. Members who stayed are unaffected.\n")
+
+        f.write("\n### Attack 12: Server Adds a Fake Member\n")
+        f.write("- **Client v1 Result**: `fake member reads it`. v1 has no protected member list: the client sends to whatever names the server says are in the group, in plain text, so the server's own account (Mallory) reads it.\n")
+        f.write("- **Client v2 Defense**: `fake member refused`. Every member list is signed by the workspace admin's Ed25519 identity key and checked with `Crypto.verifyRoster` (the same code the browser runs) against the admin key the member trusts. The server tried five tricks: adding Mallory to the signed list (signature fails, nothing is sent), replacing the list with one Mallory signed herself (refused), swapping Cat's public keys for Mallory's (the keys no longer match the signed list, so Cat is skipped and nothing is encrypted for Mallory), serving an older signed list that still had Mallory (refused as a rollback), and telling a new member that Mallory is the admin (refused: the invite code carries a tag of the real admin's key, and the app checks it before trusting any signature). Mallory can't decrypt anything, while the real admin still decrypts Bob's messages.\n")
 
     print(f"\n📄 Results successfully recorded to {RESULTS_PATH}")
 

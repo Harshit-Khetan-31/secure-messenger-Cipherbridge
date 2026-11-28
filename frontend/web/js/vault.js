@@ -26,7 +26,9 @@ export function whenConflict(fn) { onConflict = fn; }
 
 function emptyState() {
     // tgSeen: per contact, the message numbers already opened from pasted 🔒SM2 texts (replay check)
-    return { contacts: {}, out: {}, seen: {}, tgSeen: {}, processed: [], history: {}, unread: {} };
+    // ws: per workspace, the newest member-list versions seen (stops the server from rolling them back)
+    // gout / gseen: channel message counters per contact, separate from the 1:1 counters (step 11)
+    return { contacts: {}, out: {}, seen: {}, tgSeen: {}, processed: [], history: {}, unread: {}, ws: {}, gout: {}, gseen: {} };
 }
 
 function read(username) {

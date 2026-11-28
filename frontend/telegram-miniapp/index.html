@@ -31,6 +31,9 @@
         <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 21c-3.9 0-6.5-2.6-6.5-6 0-3 2-5 3.5-7 .5 2 1.5 3 3 3.5C12 8 12.5 5.5 14.5 3c.5 3 4 5.5 4 10 0 4.5-2.6 8-6.5 8z"/></symbol>
         <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></symbol>
         <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+        <symbol id="i-hash" viewBox="0 0 24 24"><path d="M9 4L7 20M17 4l-2 16M4.5 9h16M3.5 15h16"/></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 5.2a3.5 3.5 0 0 1 0 6.6M18 14.8c2 .7 3.2 2.4 3.5 5.2"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     </svg>
 
     <!-- ================= Sign in (Telegram) ================= -->
@@ -85,7 +88,18 @@
                 <div class="search-results" id="searchResults" hidden></div>
             </div>
             <button class="open-sm2" id="openSm2Btn"><svg class="icon icon-sm"><use href="#i-unlock"/></svg>Open a 🔒SM2 message</button>
-            <nav class="chat-list" id="chatList" aria-label="Chats"></nav>
+            <div class="lists">
+                <section class="ws-section" aria-label="Workspaces">
+                    <div class="list-head">
+                        <span>Workspaces</span>
+                        <button class="link-btn" id="wsJoinBtn">Join</button>
+                        <button class="link-btn" id="wsNewBtn"><svg class="icon icon-sm"><use href="#i-plus"/></svg>New</button>
+                    </div>
+                    <div id="wsList"></div>
+                </section>
+                <div class="list-head"><span>Chats</span></div>
+                <nav class="chat-list" id="chatList" aria-label="Chats"></nav>
+            </div>
             <div class="sidebar-foot"><span class="live-dot" id="liveDot"></span><span id="liveText">Checking for new messages</span></div>
         </aside>
 
@@ -102,7 +116,7 @@
                 <header class="convo-head">
                     <button class="icon-btn back-btn" id="backBtn" aria-label="Back to chats"><svg class="icon"><use href="#i-back"/></svg></button>
                     <span class="avatar" id="peerAvatar"></span>
-                    <div class="who"><strong id="peerName"></strong><span>End-to-end encrypted</span></div>
+                    <div class="who"><strong id="peerName"></strong><span id="peerSub">End-to-end encrypted</span></div>
                     <button class="chip chip-warn" id="trustChip" aria-label="Safety number"><svg class="icon icon-sm"><use href="#i-shield"/></svg><span>Not verified</span></button>
                 </header>
                 <div class="banner-slot" id="bannerSlot"></div>
@@ -214,6 +228,32 @@
             <button class="btn btn-quiet" id="confirmCancel">Cancel</button>
             <button class="btn btn-primary" id="confirmOk">Continue</button>
         </div>
+    </dialog>
+
+    <!-- Workspaces: one text question (name, invite code) -->
+    <dialog class="dialog" id="textDialog">
+        <form class="dialog-body" id="textForm">
+            <h2 id="textTitle"></h2>
+            <p id="textText"></p>
+            <div class="field">
+                <input class="input" id="textInput" autocomplete="off" spellcheck="false" maxlength="80">
+                <div class="field-hint" id="textHint"></div>
+            </div>
+        </form>
+        <div class="dialog-actions">
+            <button class="btn btn-quiet" id="textCancel">Cancel</button>
+            <button class="btn btn-primary" id="textOk">Continue</button>
+        </div>
+    </dialog>
+
+    <!-- Workspaces: members, approvals, invite code, channel members (content built by workspace.js) -->
+    <dialog class="dialog panel-dialog" id="panelDialog">
+        <div class="dialog-body">
+            <h2 id="panelTitle"></h2>
+            <p id="panelText"></p>
+            <div class="panel" id="panelBody"></div>
+        </div>
+        <div class="dialog-actions" id="panelActions"></div>
     </dialog>
 
     <div class="toasts" id="toasts" aria-live="assertive"></div>

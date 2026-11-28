@@ -79,6 +79,33 @@ async function main() {
             Crypto.scrub(msgKey);
 
             console.log(JSON.stringify({ status: "success", plaintext }));
+        // ---------- workspaces (step 11): same crypto.js functions the browser uses ----------
+        } else if (action === "sign_text") {
+            const sig = Crypto.signText(Crypto.fromBase64(input.identity_priv), input.text);
+            console.log(JSON.stringify({ signature: sig }));
+        } else if (action === "key_tag") {
+            console.log(JSON.stringify({ tag: Crypto.keyTag(input.identity_pub) }));
+        } else if (action === "verify_roster") {
+            try {
+                const r = Crypto.verifyRoster(input.roster, input.signature, input.admin_identity_pub, input.scope, input.id);
+                console.log(JSON.stringify({ ok: true, roster: r }));
+            } catch (e) {
+                console.log(JSON.stringify({ ok: false, error: e.message }));
+            }
+        } else if (action === "group_encrypt") {
+            const shared = Crypto.computeSharedSecret(Crypto.fromBase64(input.sender_exchange_priv), input.recipient_exchange_pub);
+            const key = Crypto.deriveGroupMessageKey(shared, input.counter);
+            const header = { version: 2, sender: input.sender, recipient: input.recipient, counter: input.counter,
+                timestamp: input.timestamp || Date.now(), group: input.group };
+            const env = Crypto.encryptEnvelope(Crypto.fromBase64(input.sender_identity_priv), key, JSON.stringify({ t: "text", text: input.text }), header);
+            Crypto.scrub(key);
+            console.log(JSON.stringify({ header, nonce: env.nonceB64, ciphertext: env.ciphertextB64, signature: env.signatureB64 }));
+        } else if (action === "group_decrypt") {
+            const shared = Crypto.computeSharedSecret(Crypto.fromBase64(input.recipient_exchange_priv), input.sender_exchange_pub);
+            const key = Crypto.deriveGroupMessageKey(shared, input.header.counter);
+            const body = JSON.parse(Crypto.decryptEnvelope(input.sender_identity_pub, key, input.nonce, input.ciphertext, input.header, input.signature));
+            Crypto.scrub(key);
+            console.log(JSON.stringify({ status: "success", text: body.text }));
         } else {
             console.error(JSON.stringify({ status: "error", error: "Unknown action" }));
             process.exit(1);

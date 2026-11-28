@@ -296,6 +296,124 @@ const Crypto = {
         };
     },
 
+    // ==================================================================
+    // Workspaces (step 11). Additive helpers; nothing above changed.
+    // ==================================================================
+
+    /**
+     * Per-message key for CHANNEL messages. Same KDF as deriveMessageKey but a different context,
+     * so a channel message and a 1:1 message with the same counter never share a key, and the
+     * 1:1 counters and replay checks stay completely separate.
+     */
+    deriveGroupMessageKey(sharedSecret, counter) {
+        return this.sodium.crypto_kdf_derive_from_key(32, counter, "GrpKey__", sharedSecret);
+    },
+
+    /** Ed25519 signature over a UTF-8 text (used to sign member lists). */
+    signText(myIdentityPrivKey, text) {
+        const s = this.sodium;
+        return this.toBase64(s.crypto_sign_detached(s.from_string(text), myIdentityPrivKey));
+    },
+
+    /** Checks signText(). Returns false (never throws) for a bad key, signature or text. */
+    verifyText(identityPubB64, text, signatureB64) {
+        const s = this.sodium;
+        try {
+            return s.crypto_sign_verify_detached(this.fromBase64(signatureB64), s.from_string(text), this.fromBase64(identityPubB64));
+        } catch (e) {
+            return false;
+        }
+    },
+
+    /**
+     * A short tag of an identity key: the first 16 base64url characters (96 bits) of BLAKE2b(key).
+     * Put into invite codes so a new member can check the admin's key without trusting the server.
+     */
+    keyTag(identityPubB64) {
+        const s = this.sodium;
+        return s.to_base64(s.crypto_generichash(32, this.fromBase64(identityPubB64)), s.base64_variants.URLSAFE_NO_PADDING).slice(0, 16);
+    },
+
+    /** BLAKE2b fingerprint of a text (base64url), to notice two different member lists with the same version. */
+    hashText(text) {
+        const s = this.sodium;
+        return s.to_base64(s.crypto_generichash(32, s.from_string(text)), s.base64_variants.URLSAFE_NO_PADDING);
+    },
+
+    /** 32 random bytes, for a workspace key. */
+    randomKey() {
+        return this.sodium.randombytes_buf(32);
+    },
+
+    /**
+     * Seals bytes so only the owner of an X25519 exchange key can open them (libsodium sealed box:
+     * a fresh throwaway key + XSalsa20-Poly1305). Used to hand the workspace key to each member
+     * inside the signed member list. The box itself doesn't say who made it; the admin's signature
+     * on the member list does.
+     */
+    sealToKey(exchangePubB64, bytes) {
+        return this.toBase64(this.sodium.crypto_box_seal(bytes, this.fromBase64(exchangePubB64)));
+    },
+
+    /** Opens sealToKey() with my exchange key pair. Throws if it wasn't sealed for me or was changed. */
+    openSealed(sealedB64, myExchangePub, myExchangePriv) {
+        return this.sodium.crypto_box_seal_open(this.fromBase64(sealedB64), myExchangePub, myExchangePriv);
+    },
+
+    /**
+     * Encrypts a short text (a workspace or channel name) with a 32-byte key: XChaCha20-Poly1305,
+     * random 24-byte nonce, `context` as associated data so a name can't be swapped into another place.
+     * Returns base64(nonce || ciphertext).
+     */
+    sealText(key, text, context) {
+        const s = this.sodium;
+        const nonce = s.randombytes_buf(s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+        const ct = s.crypto_aead_xchacha20poly1305_ietf_encrypt(s.from_string(text), s.from_string(context), null, nonce, key);
+        const out = new Uint8Array(nonce.length + ct.length);
+        out.set(nonce, 0);
+        out.set(ct, nonce.length);
+        return this.toBase64(out);
+    },
+
+    /** Opens sealText(). Throws if the key or context is wrong or the text was changed. */
+    openText(key, sealedB64, context) {
+        const s = this.sodium;
+        const all = this.fromBase64(sealedB64);
+        const n = s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES;
+        const pt = s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, all.slice(n), s.from_string(context), all.slice(0, n), key);
+        return s.to_string(pt);
+    },
+
+    /**
+     * Checks a member list ("roster") signed by a workspace admin and returns it as an object.
+     * Throws with a plain reason if anything is off. Checks:
+     *  - the Ed25519 signature is valid for the admin identity key WE trust (not the one the server claims),
+     *  - it is the kind of roster we asked for (scope "ws" or "ch") and for this exact workspace/channel id,
+     *  - every member entry has a name, an identity key and an exchange key, with no duplicates.
+     * A server that adds a member, removes one, swaps a key or moves a roster to another channel fails here.
+     */
+    verifyRoster(rosterText, signatureB64, trustedAdminIdentityB64, scope, id) {
+        if (!this.verifyText(trustedAdminIdentityB64, rosterText, signatureB64)) {
+            throw new Error("ROSTER_SIGNATURE_INVALID: the member list is not signed by the admin you trust.");
+        }
+        let r;
+        try { r = JSON.parse(rosterText); } catch (e) { throw new Error("ROSTER_DAMAGED"); }
+        if (!r || r.type !== "sm2-roster" || r.scope !== scope || r.id !== id) {
+            throw new Error("ROSTER_WRONG_PLACE: this member list belongs to a different workspace or channel.");
+        }
+        if (r.adminIdentity !== trustedAdminIdentityB64 || !Number.isInteger(r.version) || r.version < 1 || !Array.isArray(r.members)) {
+            throw new Error("ROSTER_DAMAGED");
+        }
+        const seen = new Set();
+        for (const m of r.members) {
+            if (!m || typeof m.u !== "string" || !/^[a-z0-9_-]{1,50}$/.test(m.u) || typeof m.id !== "string" || typeof m.x !== "string" || seen.has(m.u)) {
+                throw new Error("ROSTER_DAMAGED");
+            }
+            seen.add(m.u);
+        }
+        return r;
+    },
+
     /**
      * Securely zeroes Uint8Array memory buffers.
      */

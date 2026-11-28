@@ -17,6 +17,7 @@ This report records the automated attack tests executed against **Client v1** (N
 | Reuse old/stolen session | no session needed | no session needed | old/stolen token refused | old/stolen token refused | **✅ PASS** |
 | Script injection (XSS) | script runs | script runs | shown as text | shown as text | **✅ PASS** |
 | Removed member reads channel | outsider reads it | outsider reads it | locked out (404) | locked out (404) | **✅ PASS** |
+| Server adds fake member | fake member reads it | fake member reads it | fake member refused | fake member refused | **✅ PASS** |
 
 ---
 
@@ -65,3 +66,7 @@ This report records the automated attack tests executed against **Client v1** (N
 ### Attack 11: Removed Member Reads a Channel
 - **Client v1 Result**: `outsider reads it`. v1 has no channels or access control, so anyone who knows a name reads that person's inbox; removing someone from a group means nothing.
 - **Client v2 Defense**: `locked out (404)`. Workspace channels have a member list set only by the workspace admin. After Mallory is removed she can't read the channel inbox (messages waiting for her are deleted), the roster or the encrypted files, and can't post or upload. Removal cancels open invite codes and bans her from the workspace, so neither the old code nor a new one lets her back in. An outsider with the ids gets the same 404, and a request without a login gets 401. Members who stayed are unaffected.
+
+### Attack 12: Server Adds a Fake Member
+- **Client v1 Result**: `fake member reads it`. v1 has no protected member list: the client sends to whatever names the server says are in the group, in plain text, so the server's own account (Mallory) reads it.
+- **Client v2 Defense**: `fake member refused`. Every member list is signed by the workspace admin's Ed25519 identity key and checked with `Crypto.verifyRoster` (the same code the browser runs) against the admin key the member trusts. The server tried five tricks: adding Mallory to the signed list (signature fails, nothing is sent), replacing the list with one Mallory signed herself (refused), swapping Cat's public keys for Mallory's (the keys no longer match the signed list, so Cat is skipped and nothing is encrypted for Mallory), serving an older signed list that still had Mallory (refused as a rollback), and telling a new member that Mallory is the admin (refused: the invite code carries a tag of the real admin's key, and the app checks it before trusting any signature). Mallory can't decrypt anything, while the real admin still decrypts Bob's messages.

@@ -2,6 +2,21 @@
 
 What the AI did, which files it touched, and what was verified. Newest first.
 
+## 2026-11-29: step 11.2 workspace web UI (Claude Code)
+- New `frontend/web/js/workspace.js`: sidebar Workspaces, create / join (code.tag) / invite / approve / remove, admin-signed
+  member lists (rosters) with rollback and fork checks, encrypted workspace and channel names (workspace key handed out in
+  sealed boxes inside the signed list), channel conversations sharing the chat pane, fan-out send, receive checks.
+- `frontend/shared/crypto.js` (additive): deriveGroupMessageKey, signText/verifyText, sealToKey/openSealed, sealText/openText,
+  verifyRoster, keyTag, hashText. `attacks/crypto_helper.js`: sign_text, verify_roster, key_tag, group_encrypt/decrypt.
+- Small hooks in chat.js (exports loadPeer/contactStatus, delegates send/chip when a channel is open, hides "#" keys from
+  the chat list, DLP note for channels), vault.js (ws, gout, gseen), index.html (sprite icons, two dialogs), app.css.
+  Mini App page regenerated.
+- New attack 12 `attacks/test_roster_forgery.py` (5 server tricks). Mutation check: fails with the signature check removed.
+- Reviews: security-reviewer (2 medium fixed: URL ids, vanished channel) and crypto-auditor (1 high fixed: admin pinning).
+- Verified: suite 12/12 PASS; browser test with 3 users (create, join, approve, channel, fan-out, reply, DLP block, remove,
+  stale list retry, 1:1 next to channels) passes; old 1:1 browser test passes; no console errors except the expected 400
+  from the stale-list retry.
+
 ## 2026-11-29: step 11.1 workspace backend (Claude Code)
 - Safety net: tag `review-2026-11-28` on f71b38c (the presented version), new branch `workspace`. `plan/IDEAS.md` (4 use cases),
   TASKS step 11 with sub-steps, DECISIONS (fan-out, signed rosters, no sender column, Floci now / AWS later).
