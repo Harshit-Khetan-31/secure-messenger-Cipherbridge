@@ -91,7 +91,7 @@ a screen recording as backup, print `docs/RESULTS.md`. After the presentation: s
 2026-11-29 (end of day), branch `workspace`, last commit = channel counter fix. Docker Desktop is installed (not yet set up).
 Next session, in order:
 1. Floci: user starts Docker Desktop ("Engine running"), runs `docker run -d --name floci -p 4566:4566 floci/floci:latest`,
-   adds the 6 S3 lines from docs/API-NOTES.md to `secrets\.env` (Claude can't touch secrets/), `pip install -r backendequirements.txt`.
+   adds the 6 S3 lines from docs/API-NOTES.md to `secrets\.env` (Claude can't touch secrets/), `pip install -r backend\requirements.txt`.
    Then restart the server, run the suite (attack 13 then reads the Floci bucket) and tick 11.3.
 2. Step 11.4 metadata pack (encrypted names are done; padding, rough times, no IP logs, attack 15).
 3. 11.5 sealed sender (stretch), 11.6 PWA + docs + regression + merge into `upgrades`.
