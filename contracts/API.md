@@ -47,6 +47,37 @@ Authorization: Bearer Vt3...
 -> 200 {"messages": [...]}
 ```
 
+## Workspaces and channels (step 11, all need a login)
+A workspace (for example "BMSCE exam cell") has one **admin** (its creator) and members who join with an invite code.
+Channels live inside a workspace and have their own member list. Rules the server enforces:
+- IDs are random strings (not counters). "Doesn't exist" and "you're not a member" give the **same 404**.
+- Names are **encrypted by the client** (`name_enc`, opaque to the server, max 512 chars).
+- **Rosters** (member lists) are written by the admin's app and **signed with the admin's identity key**. The server stores
+  `roster` + `signature` as opaque text; apps verify them and only encrypt for members listed in a valid roster. The server
+  only uses the plain `members` list of a channel roster to decide who may read and post.
+- Channel messages are stored **without a sender**. The server checks the sender is a member at upload time, then forgets
+  who it was. `created_at` is rounded down to the hour. The `payload` is the same opaque envelope as `/api/messages`.
+
+| Method | Path | Auth | Body | Response |
+|---|---|---|---|---|
+| POST | `/api/ws` | yes | `{"name_enc": str(1..512)}` | 201 `{"id"}`. The caller becomes admin. 400 if you already run 20 workspaces / 429 (10 creations/min) |
+| GET | `/api/ws` | yes | none | 200 `{"workspaces":[{"id","name_enc","role":"admin"\|"member","admin"}]}` (only yours) |
+| GET | `/api/ws/{ws_id}/members` | member | none | 200 `{"members":[{"username","role"}]}` / 404 |
+| POST | `/api/ws/{ws_id}/invites` | admin | none | 201 `{"code","expires_at"}` (7 days, 50 uses, stored only as a SHA-256 hash) / 404 |
+| POST | `/api/ws/join` | yes | `{"code": str(1..64)}` | 200 `{"id"}` / 404 unknown, used-up or expired code, banned user or full workspace (200 members) (same answer) / 429 (10/min per user) |
+| DELETE | `/api/ws/{ws_id}/members/{username}` | admin | none | 200 `{"status":"ok"}`. Also removes them from every channel in the workspace, deletes channel messages waiting for them, **bans them from rejoining** and cancels all open invite codes. The signed rosters still list them until the admin's app uploads new versions (it does this right after removing). 400 if the admin removes themselves / 404 |
+| PUT | `/api/ws/{ws_id}/roster` | admin | `{"version": int(1..), "roster": str(1..262144), "signature": str(1..200)}` | 200 / 409 if `version` isn't higher than the stored one / 404 |
+| GET | `/api/ws/{ws_id}/roster` | member | none | 200 `{"version","roster","signature","admin"}` / 404 (also when none uploaded yet) |
+| POST | `/api/ws/{ws_id}/channels` | admin | `{"name_enc"}` | 201 `{"id"}`. The admin is the first member. 400 at 100 channels / 429 |
+| GET | `/api/ws/{ws_id}/channels` | member | none | 200 `{"channels":[{"id","name_enc"}]}` (only channels you are in) |
+| PUT | `/api/channels/{ch_id}/roster` | admin of its workspace | `{"version", "members": [usernames](1..50), "roster", "signature"}` | 200. Every member must be in the workspace, the admin must be included. The server's channel member list becomes `members`; messages waiting for removed members are deleted. 400 / 409 / 404 |
+| GET | `/api/channels/{ch_id}/roster` | channel member | none | 200 `{"version","roster","signature","admin"}` / 404 |
+| POST | `/api/channels/{ch_id}/messages` | channel member | `{"items":[{"recipient","payload": str(1..65536)}](1..50), "ttl_seconds"?: int(0..604800)}` | 201 `{"count"}`. Every recipient must be a channel member, not you, no duplicates. 400 / 404 / 413 if all payloads together are over 1 MB / 429 (60/min per user, or a recipient already has 1000 unread channel messages) |
+| GET | `/api/channels/inbox` | yes | none | 200 `{"messages":[{"id","channel_id","payload","created_at"}]}` (yours, from channels you are still in, expired ones removed) |
+| DELETE | `/api/channels/messages/{id}` | recipient | none | 200 `{"status":"ok","deleted":true}` / 404 if missing or not yours |
+| POST | `/api/files?channel={ch_id}` | channel member | raw bytes, `Content-Type: application/octet-stream`, max 10 MB (already encrypted by the app) | 201 `{"id","size"}` / 404 / 413 too big, or the channel's 200 MB file limit is reached / 429 (20/min per user) |
+| GET | `/api/files/{file_id}` | member of the file's channel | none | 200 raw bytes (`application/octet-stream`) / 404 |
+
 ## v1 endpoints (`/api/v1`, insecure on purpose)
 | Method | Path | Body | Response |
 |---|---|---|---|

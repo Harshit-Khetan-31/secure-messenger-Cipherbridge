@@ -31,6 +31,7 @@ import test_telegram_auth
 import test_telegram_view
 import test_session_theft
 import test_xss
+import test_channel_removed_member
 
 SERVER_URL = os.environ.get("SERVER_BASE", "http://127.0.0.1:8000")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -77,7 +78,8 @@ def run_suite():
         test_telegram_auth,
         test_telegram_view,
         test_session_theft,
-        test_xss
+        test_xss,
+        test_channel_removed_member,
     ]
 
     results = []
@@ -164,6 +166,10 @@ def write_results_markdown(results):
         f.write("\n### Attack 10: Script Injection (XSS)\n")
         f.write("- **Client v1 Result**: `script runs`. v1 accepts any sender name, so Mallory calls herself `<img src=x onerror=alert(1)>`, and the v1 page draws the sender with `innerHTML`, which runs her script in the victim's page.\n")
         f.write("- **Client v2 Defense**: `shown as text`. v2 usernames may only contain a-z, 0-9, `_` and `-`, so HTML names are refused at sign-up. An HTML message arrives as exactly the characters that were typed. The test also scans every v2 and Mini App page script and finds no HTML sink (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`): all text goes on the page with `textContent`. This is a check of the code, not a run in a real browser.\n")
+
+        f.write("\n### Attack 11: Removed Member Reads a Channel\n")
+        f.write("- **Client v1 Result**: `outsider reads it`. v1 has no channels or access control, so anyone who knows a name reads that person's inbox; removing someone from a group means nothing.\n")
+        f.write("- **Client v2 Defense**: `locked out (404)`. Workspace channels have a member list set only by the workspace admin. After Mallory is removed she can't read the channel inbox (messages waiting for her are deleted), the roster or the encrypted files, and can't post or upload. Removal cancels open invite codes and bans her from the workspace, so neither the old code nor a new one lets her back in. An outsider with the ids gets the same 404, and a request without a login gets 401. Members who stayed are unaffected.\n")
 
     print(f"\n📄 Results successfully recorded to {RESULTS_PATH}")
 

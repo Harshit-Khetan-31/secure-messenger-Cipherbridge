@@ -2,6 +2,17 @@
 
 What the AI did, which files it touched, and what was verified. Newest first.
 
+## 2026-11-29: step 11.1 workspace backend (Claude Code)
+- Safety net: tag `review-2026-11-28` on f71b38c (the presented version), new branch `workspace`. `plan/IDEAS.md` (4 use cases),
+  TASKS step 11 with sub-steps, DECISIONS (fan-out, signed rosters, no sender column, Floci now / AWS later).
+- Contract first: "Workspaces and channels" section in `contracts/API.md`.
+- New files only: `backend/app/workspace_db.py` (9 new tables, parameterised SQL, random ids, invite codes as SHA-256,
+  hour-rounded times, channel messages without sender), `workspace_routes.py` (all `require_user`, same 404 for missing and
+  not-a-member, rate limits, 10 MB streamed upload cap), `storage.py` (blobs next to the DB). `main.py`: 3 lines to create the
+  tables and mount the router. 1:1 tables and routes untouched.
+- New attack 11 `attacks/test_channel_removed_member.py` (+ runner entry and RESULTS paragraph).
+- Verified: API smoke test of every new route (31 checks) and the full suite on a temp server: 11/11 PASS.
+
 ## 2026-11-27: docs and demo prep (Claude Code)
 - `scripts/run_demo.py`: starts server, `cloudflared --protocol http2` and the bot; reads the tunnel address and passes it
   to the bot as MINIAPP_URL (env overrides .env), never reads or prints the token. Tested server-only mode and tunnel detection.

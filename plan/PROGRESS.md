@@ -31,6 +31,16 @@
 - 2026-11-27 · `upgrades` · feat: redesigned v2 client with persisted keys and key-change warning. Suite 6/6 PASS.
 
 ## Next step
+Step 11 (Campus Secure Workspace) started 2026-11-29 on branch `workspace` (restore point: tag `review-2026-11-28`).
+Current sub-step: 11.1 contract + backend. Plan and reasons: `plan/IDEAS.md`, DECISIONS 2026-11-29.
+- 11.1 backend written: `backend/app/workspace_db.py` (new tables only), `workspace_routes.py` (workspaces, invites, signed rosters,
+  channels, channel inbox without sender, encrypted file upload/download), `storage.py` (local blobs next to the DB; S3/Floci in 11.3).
+  Contract section "Workspaces and channels" in `contracts/API.md`. New attack 11 (removed member / outsider locked out).
+  Suite on a temp server: **11/11 PASS** (old 10 unchanged). No UI yet: next is 11.2 (workspace.js, signed roster, fan-out).
+  Security review fixes: removal bans the user and cancels invite codes; caps on workspaces (20/admin), channels (100),
+  members (200), unread channel messages (1000 per person), 1 MB per send, 200 MB files per channel; atomic invite redemption;
+  upload disk write off the event loop. Later: delete blobs when a channel/workspace is deleted (no delete route yet).
+
 Presentation on 2026-11-28: `python scripts\run_demo.py`, then follow `docs/DEMO.md`. User still to do: one rehearsal,
 a screen recording as backup, print `docs/RESULTS.md`. After the presentation: step 9 (public deployment).
 

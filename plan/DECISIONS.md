@@ -14,3 +14,16 @@ Format: date, decision, why, alternatives considered.
   v2's existing innerHTML uses stay as they are for now and are fixed in step 4.
 - **2026-11-27: Python packages are `backend/` and `backend/app/` (with `__init__.py`).** The server starts with
   `python -m uvicorn backend.app.main:app` from the repo root.
+- **2026-11-29: Next direction = Campus Secure Workspace (TASKS step 11).** Answers the teacher's "how is it useful?" with a
+  real campus problem (exam papers and marks shared on WhatsApp/Drive). Alternatives (anonymous complaints, keyboard, clinic)
+  kept in `plan/IDEAS.md`. Built on branch `workspace`; tag `review-2026-11-28` is the restore point; additive-only changes.
+- **2026-11-29: Channel messages use fan-out over the existing pairwise keys.** Each message is encrypted once per member,
+  reusing the tested 1:1 envelope, signatures and TOFU. Group messages use their own key context and counters, so 1:1 counters,
+  replay checks and keys are untouched. Fine up to ~50 members; Sender Keys / MLS are future work.
+- **2026-11-29: Member lists are signed by the workspace admin.** The server stores and serves the signed roster but can't
+  change it: clients only encrypt to members listed (with their identity keys) in a roster signed by the admin key they trust.
+  New members join with an invite code, then wait for the admin's app to approve and re-sign.
+- **2026-11-29: Separate `channel_messages` table without a sender column.** The server checks the sender's session at upload
+  time but doesn't store who sent it (metadata minimisation, and the base for sealed sender). The 1:1 `messages` table is unchanged.
+- **2026-11-29: Floci now, real AWS later.** File storage has a local-disk backend and an S3 backend tested against Floci;
+  the real AWS free tier comes with the public launch by changing only the endpoint.

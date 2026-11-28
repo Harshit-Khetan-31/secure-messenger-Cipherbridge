@@ -16,6 +16,7 @@ This report records the automated attack tests executed against **Client v1** (N
 | Telegram reads the chat | Telegram reads it | Telegram reads it | only ciphertext, tamper caught | only ciphertext, tamper caught | **✅ PASS** |
 | Reuse old/stolen session | no session needed | no session needed | old/stolen token refused | old/stolen token refused | **✅ PASS** |
 | Script injection (XSS) | script runs | script runs | shown as text | shown as text | **✅ PASS** |
+| Removed member reads channel | outsider reads it | outsider reads it | locked out (404) | locked out (404) | **✅ PASS** |
 
 ---
 
@@ -60,3 +61,7 @@ This report records the automated attack tests executed against **Client v1** (N
 ### Attack 10: Script Injection (XSS)
 - **Client v1 Result**: `script runs`. v1 accepts any sender name, so Mallory calls herself `<img src=x onerror=alert(1)>`, and the v1 page draws the sender with `innerHTML`, which runs her script in the victim's page.
 - **Client v2 Defense**: `shown as text`. v2 usernames may only contain a-z, 0-9, `_` and `-`, so HTML names are refused at sign-up. An HTML message arrives as exactly the characters that were typed. The test also scans every v2 and Mini App page script and finds no HTML sink (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`): all text goes on the page with `textContent`. This is a check of the code, not a run in a real browser.
+
+### Attack 11: Removed Member Reads a Channel
+- **Client v1 Result**: `outsider reads it`. v1 has no channels or access control, so anyone who knows a name reads that person's inbox; removing someone from a group means nothing.
+- **Client v2 Defense**: `locked out (404)`. Workspace channels have a member list set only by the workspace admin. After Mallory is removed she can't read the channel inbox (messages waiting for her are deleted), the roster or the encrypted files, and can't post or upload. Removal cancels open invite codes and bans her from the workspace, so neither the old code nor a new one lets her back in. An outsider with the ids gets the same 404, and a request without a login gets 401. Members who stayed are unaffected.

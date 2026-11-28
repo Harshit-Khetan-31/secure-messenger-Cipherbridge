@@ -23,7 +23,7 @@ try:
 except ImportError:
     pass
 
-from . import database, routes
+from . import database, routes, workspace_db, workspace_routes
 
 app = FastAPI(
     title="Secure Messenger Lab",
@@ -33,10 +33,12 @@ app = FastAPI(
 
 # Initialize database schema
 database.init_db()
+workspace_db.init_workspace_tables()   # step 11: new tables only
 
 # Mount API routes
 app.include_router(routes.router)      # /api     : secure v2 (login required)
 app.include_router(routes.v1_router)   # /api/v1  : insecure v1 (attack-lab target)
+app.include_router(workspace_routes.router)  # /api/ws, /api/channels, /api/files : workspaces (login required)
 
 # Resolve client directories
 CLIENT_V1_DIR = os.path.join(REPO_ROOT, "frontend", "legacy-insecure")
