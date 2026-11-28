@@ -2,6 +2,17 @@
 
 What the AI did, which files it touched, and what was verified. Newest first.
 
+## 2026-11-29: step 11.3 encrypted files and leak marks (Claude Code)
+- crypto.js (additive): encryptFile/decryptFile (XChaCha20-Poly1305, key per file, BLAKE2b hash of the blob),
+  watermarkTag/addWatermark/readWatermark(s)/stripWatermark. workspace.js: paperclip upload (ciphertext only), file cards,
+  image view with the viewer's name stamped on a canvas, download for other files, per-member invisible marks on every
+  channel text, receiver accepts only its own mark, "Check a leaked text". api.js: raw byte uploads.
+- storage.py: S3Storage (boto3 1.44.13) for Floci now / AWS later. Floci details checked and noted in docs/API-NOTES.md.
+- Attacks 13 (steal stored files) and 14 (trace a leaked copy). client_sim waits out the sign-up limit instead of failing.
+- Verified: suite 14/14 PASS on a temp server; browser test (image + name stamp, text-file download, leak traced to the
+  right member, plus everything from 11.2) passes; old 1:1 browser test passes; security review findings fixed.
+- Not verified yet: FILE_STORAGE=s3 against Floci (Docker Desktop not installed).
+
 ## 2026-11-29: step 11.2 workspace web UI (Claude Code)
 - New `frontend/web/js/workspace.js`: sidebar Workspaces, create / join (code.tag) / invite / approve / remove, admin-signed
   member lists (rosters) with rollback and fork checks, encrypted workspace and channel names (workspace key handed out in

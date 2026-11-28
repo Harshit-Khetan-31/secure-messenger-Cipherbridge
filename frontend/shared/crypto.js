@@ -340,6 +340,90 @@ const Crypto = {
         return s.to_base64(s.crypto_generichash(32, s.from_string(text)), s.base64_variants.URLSAFE_NO_PADDING);
     },
 
+    // ---------- encrypted files (step 11.3) ----------
+
+    /**
+     * Encrypts a whole file with a fresh random key: XChaCha20-Poly1305, random 24-byte nonce, associated data
+     * "sm2-file-v1". Returns { keyB64, hashB64, blob } where blob = nonce || ciphertext (what gets uploaded) and
+     * hash = BLAKE2b(blob), so the receiver also checks it got exactly the blob the sender meant.
+     * The key and hash travel only inside each member's normal encrypted envelope.
+     */
+    encryptFile(bytes) {
+        const s = this.sodium;
+        const key = s.crypto_aead_xchacha20poly1305_ietf_keygen();
+        const nonce = s.randombytes_buf(s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+        const ct = s.crypto_aead_xchacha20poly1305_ietf_encrypt(bytes, s.from_string("sm2-file-v1"), null, nonce, key);
+        const blob = new Uint8Array(nonce.length + ct.length);
+        blob.set(nonce, 0);
+        blob.set(ct, nonce.length);
+        const out = { keyB64: this.toBase64(key), hashB64: this.toBase64(s.crypto_generichash(32, blob)), blob };
+        s.memzero(key);
+        return out;
+    },
+
+    /** Opens encryptFile(). Throws if the blob was swapped or changed, or the key is wrong. */
+    decryptFile(blob, keyB64, hashB64) {
+        const s = this.sodium;
+        if (this.toBase64(s.crypto_generichash(32, blob)) !== hashB64) throw new Error("FILE_SWAPPED: this isn't the file that was sent.");
+        const n = s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES;
+        const key = this.fromBase64(keyB64);
+        try {
+            return s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, blob.slice(n), s.from_string("sm2-file-v1"), blob.slice(0, n), key);
+        } catch (e) {
+            throw new Error("FILE_TAMPERED: the file failed its tamper check.");
+        } finally {
+            s.memzero(key);
+        }
+    },
+
+    // ---------- leak tracing: an invisible per-member mark in channel text (step 11.3) ----------
+    // Each member's copy of a message gets 32 invisible characters (zero-width space / non-joiner between two
+    // word joiners) that encode a tag only workspace members can compute: BLAKE2b keyed with the workspace key
+    // over "wm|<channel id>|<member>". A copied or forwarded text then says whose copy it was.
+    // LIMIT: retyping the text, or an app that strips invisible characters, removes the mark.
+    WM_ZERO: "​", WM_ONE: "‌", WM_EDGE: "⁠",
+
+    watermarkTag(wsKey, chId, username) {
+        const s = this.sodium;
+        // Own subkey for marks, so the key that encrypts names isn't used directly for a second job.
+        const wmKey = s.crypto_generichash(32, s.from_string("sm2-watermark-key"), wsKey);
+        const h = s.crypto_generichash(4, s.from_string("wm|" + chId + "|" + username), wmKey);
+        s.memzero(wmKey);
+        return ((h[0] << 24) | (h[1] << 16) | (h[2] << 8) | h[3]) >>> 0;
+    },
+
+    addWatermark(text, tag) {
+        let bits = "";
+        for (let i = 31; i >= 0; i--) bits += (tag >>> i) & 1 ? this.WM_ONE : this.WM_ZERO;
+        const mark = this.WM_EDGE + bits + this.WM_EDGE;
+        const cut = Math.min(1, text.length);   // after the first character, so it survives being quoted in part
+        return text.slice(0, cut) + mark + text.slice(cut);
+    },
+
+    _wmPattern(flags) {
+        return new RegExp(this.WM_EDGE + "([" + this.WM_ZERO + this.WM_ONE + "]{32})" + this.WM_EDGE, flags);
+    },
+
+    /** Every tag hidden in a text (normally exactly one). */
+    readWatermarks(text) {
+        return [...text.matchAll(this._wmPattern("g"))].map((m) => {
+            let tag = 0;
+            for (const ch of m[1]) tag = ((tag << 1) | (ch === this.WM_ONE ? 1 : 0)) >>> 0;
+            return tag;
+        });
+    },
+
+    /** The tag hidden in a text, or null if there is none or more than one (then it can't be trusted). */
+    readWatermark(text) {
+        const tags = this.readWatermarks(text);
+        return tags.length === 1 ? tags[0] : null;
+    },
+
+    /** The text without marks. Only exact mark sequences are removed, so real zero-width joiners (Hindi, Persian) stay. */
+    stripWatermark(text) {
+        return text.replace(this._wmPattern("g"), "");
+    },
+
     /** 32 random bytes, for a workspace key. */
     randomKey() {
         return this.sodium.randombytes_buf(32);

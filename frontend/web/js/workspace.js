@@ -28,6 +28,8 @@ const REFRESH_MS = 15000;
 const WS_NAME = "ws-name";        // associated data for encrypted names
 const CH_NAME = "ch-name";
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;   // the server makes ids like this; anything else is refused
+const MAX_FILE = 10 * 1024 * 1024 - 1024;            // the server takes 10 MB of ciphertext
+const SHOWABLE = ["image/png", "image/jpeg", "image/gif", "image/webp"];   // shown with a watermark; no SVG
 const enc = (x) => encodeURIComponent(String(x));   // every id that goes into a URL
 
 let me = null;
@@ -485,6 +487,7 @@ export function close() {
     openCh = null;
     $("sealBtn").hidden = false;
     $("sensitiveBtn").hidden = false;
+    $("attachBtn").hidden = true;
     renderList();
 }
 
@@ -499,6 +502,7 @@ export function openChannel(id) {
     $("convoMain").hidden = false;
     $("sealBtn").hidden = true;          // Telegram sealing is for 1:1 chats only
     $("sensitiveBtn").hidden = true;     // sensitive / view-once messages are 1:1 only for now
+    $("attachBtn").hidden = false;       // encrypted files are a channel feature
     $("options").hidden = true;
     $("dlp").hidden = true;
     paintHeader();
@@ -535,7 +539,7 @@ export function chipClick() {
     const rows = ch.roster.members.map((m) => el("div", { class: "panel-row" },
         el("div", { class: "who-line" }, el("strong", { text: m.u + (m.u === w.admin ? " (admin)" : "") }), trustLine(m.u)),
         el("div", { class: "acts" }, m.u !== me ? btn("Verify", "quiet", () => { closePanel(); chat.openChat(m.u); }) : null)));
-    const actions = [btn("Close", "primary", closePanel)];
+    const actions = [btn("Check a leaked text", "quiet", () => { closePanel(); traceLeak(ch); }), btn("Close", "primary", closePanel)];
     if (w.role === "admin") actions.unshift(btn("Change members", "quiet", () => { closePanel(); editChannelMembers(ch); }));
     showPanel("#" + ch.name, "Each message is encrypted separately for each of these people. The list is signed by " + w.admin +
         " (version " + ch.roster.version + "): if the server adds anyone, your app refuses the list. Verify safety numbers to be sure the keys are really theirs.", rows, actions);
@@ -567,9 +571,14 @@ function renderItem(item, lastFrom) {
             icon(item.tone === "neutral" ? "info" : "alert", "icon-sm"), el("span", { text: item.text }));
     }
     const label = item.dir === "out" ? "Encrypted for " + item.n + " member" + (item.n === 1 ? "" : "s") : "Encrypted, signed by " + item.from;
+    const bubble = item.file
+        ? el("div", { class: "bubble file-bubble" }, icon("clip"),
+            el("div", { class: "file-info" }, el("strong", { text: item.file.name }), el("span", { text: sizeLabel(item.file.size) })),
+            el("button", { class: "btn btn-quiet", onclick: () => openFile(item) }, el("span", { text: "Open" })))
+        : el("div", { class: "bubble", text: item.text });
     return el("div", { class: "msg " + item.dir },
         item.dir === "in" && item.from !== lastFrom ? el("div", { class: "from", text: item.from }) : null,
-        el("div", { class: "bubble", text: item.text }),
+        bubble,
         el("div", { class: "meta" }, el("span", { text: timeLabel(item.ts) }), icon("lock", "icon-sm lock"), el("span", { text: label })));
 }
 
@@ -588,61 +597,198 @@ function addToChannel(chId, item) {
 }
 
 // ---------- sending: one envelope per member ----------
+// Encrypts bodyFor(member) separately for each member of the signed list and posts them together.
+// Returns { n, skipped } or null (after telling the user why). If the server says the member list changed
+// (400: someone was removed), it reloads the list and tries once more.
+async function fanOut(chId, bodyFor, retried) {
+    const ch = findChannel(chId);
+    if (!ch) { toast("You are no longer in that channel.", "danger"); return null; }
+    if (ch.status !== "ok" || !ch.roster) { toast("Not sent: " + (ch.note || "the member list isn't ready."), "danger"); return null; }
+    const items = [];
+    const skipped = [];
+    const ts = Date.now();
+    for (const m of ch.roster.members) {
+        if (m.u === me) continue;
+        let p;
+        try { p = await chat.loadPeer(m.u, true); } catch (e) { skipped.push(m.u); continue; }
+        const status = chat.contactStatus(m.u);
+        // The key the server gives us must be the key in the admin-signed list, and one we trust.
+        if (status === "changed" || status === "bad" || !p.shared || p.bundle.identity_pubkey !== m.id || p.bundle.exchange_pubkey !== m.x) {
+            skipped.push(m.u);
+            continue;
+        }
+        const counter = (d().gout[m.u] || 0) + 1;
+        d().gout[m.u] = counter;
+        const header = { version: 2, sender: me, recipient: m.u, counter, timestamp: ts, group: { ws: ch.ws, ch: ch.id, rv: ch.roster.version } };
+        const key = Crypto.deriveGroupMessageKey(p.shared, counter);
+        const env = Crypto.encryptEnvelope(myKeys.identity.privateKey, key, JSON.stringify(bodyFor(m.u)), header);
+        Crypto.scrub(key);
+        items.push({ recipient: m.u, payload: JSON.stringify({ header, nonce: env.nonceB64, ciphertext: env.ciphertextB64, signature: env.signatureB64 }) });
+    }
+    vault.save();
+    if (items.length) {
+        const resp = await api(`/api/channels/${enc(ch.id)}/messages`, { method: "POST", body: JSON.stringify({ items }) });
+        if (resp.status === 400 && !retried) {
+            await refresh();
+            return fanOut(chId, bodyFor, true);
+        }
+        if (!resp.ok) { toast("Not sent. " + await readError(resp), "danger"); return null; }
+    }
+    return { n: items.length, skipped, ts };
+}
+
+function reportSkipped(chId, skipped) {
+    if (!skipped.length) return;
+    addToChannel(chId, { kind: "notice", tone: "danger", ts: Date.now(),
+        text: "Not sent to " + skipped.join(", ") + ": their key doesn't match the signed member list or needs your review. Open your chat with them to check." });
+}
+
 export async function send() {
     const ch = findChannel(openCh);
     const box = $("text");
     const value = box.value.trim();
     if (!ch || !value) return;
-    if (ch.status !== "ok" || !ch.roster) return toast("Not sent: " + (ch.note || "the member list isn't ready."), "danger");
     const scan = DLP.scan(value);
     if (scan.detected) {
         return toast("This looks like " + scan.reasons.join(", ") + ". Channels can't send view-once messages yet: send it in a 1:1 chat as a sensitive message.", "danger");
     }
     $("sendBtn").disabled = true;
     try {
-        const items = [];
-        const skipped = [];
-        const ts = Date.now();
-        for (const m of ch.roster.members) {
-            if (m.u === me) continue;
-            let p;
-            try { p = await chat.loadPeer(m.u, true); } catch (e) { skipped.push(m.u); continue; }
-            const status = chat.contactStatus(m.u);
-            // The key the server gives us must be the key in the admin-signed list, and one we trust.
-            if (status === "changed" || status === "bad" || !p.shared || p.bundle.identity_pubkey !== m.id || p.bundle.exchange_pubkey !== m.x) {
-                skipped.push(m.u);
-                continue;
-            }
-            const counter = (d().gout[m.u] || 0) + 1;
-            d().gout[m.u] = counter;
-            const header = { version: 2, sender: me, recipient: m.u, counter, timestamp: ts, group: { ws: ch.ws, ch: ch.id, rv: ch.roster.version } };
-            const key = Crypto.deriveGroupMessageKey(p.shared, counter);
-            const env = Crypto.encryptEnvelope(myKeys.identity.privateKey, key, JSON.stringify({ t: "text", text: value }), header);
-            Crypto.scrub(key);
-            items.push({ recipient: m.u, payload: JSON.stringify({ header, nonce: env.nonceB64, ciphertext: env.ciphertextB64, signature: env.signatureB64 }) });
-        }
-        vault.save();
-        if (items.length) {
-            const resp = await api(`/api/channels/${enc(ch.id)}/messages`, { method: "POST", body: JSON.stringify({ items }) });
-            if (resp.status === 400 && !send.retrying) {
-                // The member list changed since we last loaded it (someone was removed). Reload it and try once more.
-                send.retrying = true;
-                try { await refresh(); if (findChannel(ch.id)) return await send(); return toast("You are no longer in that channel.", "danger"); }
-                finally { send.retrying = false; }
-            }
-            if (!resp.ok) return toast("Not sent. " + await readError(resp), "danger");
-        }
+        // Every member's copy carries an invisible mark only workspace members can trace (see Crypto.addWatermark).
+        const r = await fanOut(ch.id, (u) => ({ t: "text", text: Crypto.addWatermark(value, Crypto.watermarkTag(spaces[ch.ws].key, ch.id, u)) }));
+        if (!r) return;
         box.value = "";
         box.style.height = "auto";
-        addToChannel(ch.id, { dir: "out", text: value, ts, n: items.length });
-        if (skipped.length) {
-            addToChannel(ch.id, { kind: "notice", tone: "danger", ts: Date.now(),
-                text: "Not sent to " + skipped.join(", ") + ": their key doesn't match the signed member list or needs your review. Open your chat with them to check." });
-        }
+        addToChannel(ch.id, { dir: "out", text: value, ts: r.ts, n: r.n });
+        reportSkipped(ch.id, r.skipped);
         vault.save();
     } finally {
         $("sendBtn").disabled = false;
     }
+}
+
+// ---------- encrypted files ----------
+function sizeLabel(n) {
+    if (n < 1024) return n + " bytes";
+    if (n < 1024 * 1024) return Math.round(n / 1024) + " KB";
+    return (n / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function cleanName(name) {
+    // Also removes direction-changing and invisible characters, so "invoice\u202Egpj.exe" can't pose as "invoiceexe.jpg".
+    return String(name || "file").replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "_").slice(0, 120) || "file";
+}
+
+async function sendFile(file) {
+    const ch = findChannel(openCh);
+    if (!ch || !file) return;
+    if (file.size > MAX_FILE) return toast("Files can be up to 10 MB.", "danger");
+    if (file.size === 0) return toast("That file is empty.", "danger");
+    $("attachBtn").disabled = true;
+    toast("Encrypting " + cleanName(file.name) + " on this device…");
+    try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const sealed = Crypto.encryptFile(bytes);
+        bytes.fill(0);
+        // Only the ciphertext is uploaded. The key goes to each member inside their own encrypted envelope.
+        const up = await api(`/api/files?channel=${enc(ch.id)}`, { method: "POST", body: sealed.blob, headers: { "Content-Type": "application/octet-stream" } });
+        if (!up.ok) return toast("Not sent. " + await readError(up), "danger");
+        const { id } = await up.json();
+        const meta = { id, name: cleanName(file.name), size: file.size, mime: String(file.type || "").slice(0, 100), key: sealed.keyB64, hash: sealed.hashB64 };
+        const r = await fanOut(ch.id, () => ({ t: "file", ...meta }));
+        if (!r) return;
+        addToChannel(ch.id, { dir: "out", file: meta, ts: r.ts, n: r.n });
+        reportSkipped(ch.id, r.skipped);
+        vault.save();
+    } finally {
+        $("attachBtn").disabled = false;
+        $("fileInput").value = "";
+    }
+}
+
+async function openFile(item) {
+    const f = item.file;
+    const resp = await api(`/api/files/${enc(f.id)}`);
+    if (!resp.ok) return toast(resp.status === 404 ? "This file is gone, or you're no longer in the channel." : await readError(resp), "danger");
+    let bytes;
+    try {
+        bytes = Crypto.decryptFile(new Uint8Array(await resp.arrayBuffer()), f.key, f.hash);
+    } catch (e) {
+        return toast("This file failed its tamper check and wasn't opened.", "danger");
+    }
+    if (bytes.length !== f.size) return toast("This file isn't the size the sender said. It wasn't opened.", "danger");
+    if (SHOWABLE.includes(f.mime)) return showWatermarked(f, bytes);
+    if (/\.(exe|bat|cmd|com|js|jse|vbs|vbe|wsf|hta|lnk|ps1|msi|scr|jar|apk)$/i.test(f.name)) {
+        const ok = await confirmDialog({ title: "Save a program?", danger: true, ok: "Save anyway",
+            text: f.name + " is a program or script. Encryption proves who sent it, not that it's safe. Only save it if you expected it." });
+        if (!ok) return;
+    }
+    // Other files are saved as plain bytes (never opened as a web page). They carry no watermark.
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    const a = el("a", { href: url, download: f.name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast("Decrypted and saved " + f.name + ". Only images get a visible name stamp.");
+}
+
+// Draws an image with the viewer's name stamped across it, so a photo or screenshot of it shows whose copy it was.
+async function showWatermarked(f, bytes) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: f.mime }));
+    const img = new Image();
+    try {
+        await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
+    } catch (e) {
+        URL.revokeObjectURL(url);
+        return toast("This image couldn't be shown.", "danger");
+    }
+    if (img.naturalWidth * img.naturalHeight > 40e6) {
+        URL.revokeObjectURL(url);
+        return toast("This image is too large to show safely (over 40 megapixels).", "danger");
+    }
+    const bmp = img;
+    const scale = Math.min(1, 900 / bmp.width);
+    const canvas = el("canvas", { class: "wm-canvas" });
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    const g = canvas.getContext("2d");
+    g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
+    const stamp = me + " · " + new Date().toLocaleString();
+    const size = Math.max(14, Math.round(canvas.width / 28));
+    g.font = "700 " + size + "px system-ui, sans-serif";
+    g.fillStyle = "rgba(200, 30, 30, 0.28)";
+    g.save();
+    g.rotate(-Math.PI / 7);
+    const step = g.measureText(stamp).width + size * 3;
+    for (let y = -canvas.height; y < canvas.height * 2; y += size * 4) {
+        for (let x = -canvas.width; x < canvas.width * 2; x += step) g.fillText(stamp, x, y);
+    }
+    g.restore();
+    showPanel(f.name, "Decrypted on this device. Your name is stamped on it: if a photo of it leaks, it shows whose copy it was.",
+        [canvas], [btn("Close", "primary", closePanel)]);
+}
+
+// ---------- leak tracing ----------
+async function traceLeak(ch) {
+    const w = spaces[ch.ws];
+    const text = await promptText({ title: "Check a leaked text", text: "Paste a message from #" + ch.name + " that turned up somewhere it shouldn't. The app looks for the invisible mark that says whose copy it was.",
+        placeholder: "Paste the leaked text", ok: "Check", maxLength: 70000 });
+    if (!text) return;
+    const tag = Crypto.readWatermark(text);
+    let verdict;
+    if (tag === null) {
+        verdict = "No mark found. Either it was retyped or cleaned, or it's a copy from the sender.";
+    } else {
+        const people = new Set([...ch.roster.members.map((m) => m.u), ...Object.keys(d().contacts),
+            ...(d().history[convoId(ch.id)] || []).map((i) => i.from).filter(Boolean)]);
+        const hit = [...people].find((u) => Crypto.watermarkTag(w.key, ch.id, u) === tag);
+        verdict = hit ? "This looks like " + hit + "'s copy of the message. Treat it as evidence, not proof: every member holds the key that makes these marks."
+            : "There is a mark, but it doesn't match anyone this app knows.";
+    }
+    showPanel("Leak check", verdict, [el("p", { class: "field-hint", text: "Limit: the mark is removed if someone retypes the text or uses an app that strips invisible characters." })],
+        [btn("Close", "primary", closePanel)]);
 }
 
 // ---------- receiving ----------
@@ -719,8 +865,22 @@ async function handleIncoming(m, id) {
         Crypto.scrub(key);
     }
     d().gseen[sender] = header.counter;
-    if (!body || body.t !== "text" || typeof body.text !== "string") return drop(m, id, ch.id, "Dropped a message in a format this app doesn't know.");
-    addToChannel(ch.id, { dir: "in", from: sender, text: body.text, ts: Number.isFinite(header.timestamp) ? header.timestamp : Date.now() });
+    const ts = Number.isFinite(header.timestamp) ? header.timestamp : Date.now();
+    if (body && body.t === "text" && typeof body.text === "string") {
+        const marks = Crypto.readWatermarks(body.text);
+        const mine = Crypto.watermarkTag(spaces[ch.ws].key, ch.id, me);
+        if (marks.length !== 1 || marks[0] !== mine) {
+            // A missing, extra or wrong leak mark would let someone frame another member. Refuse it.
+            return drop(m, id, ch.id, "Dropped a message from " + sender + ": its leak mark wasn't the one made for you.");
+        }
+        addToChannel(ch.id, { dir: "in", from: sender, text: body.text, ts });
+    } else if (body && body.t === "file" && ID_RE.test(String(body.id)) && typeof body.name === "string" && Number.isInteger(body.size) && body.size > 0 && body.size <= MAX_FILE
+        && typeof body.key === "string" && typeof body.hash === "string" && typeof body.mime === "string") {
+        const file = { id: body.id, name: cleanName(body.name), size: body.size, mime: body.mime.slice(0, 100), key: body.key, hash: body.hash };
+        addToChannel(ch.id, { dir: "in", from: sender, file, ts });
+    } else {
+        return drop(m, id, ch.id, "Dropped a message in a format this app doesn't know.");
+    }
     finish(m, id);
     return true;
 }
@@ -751,7 +911,7 @@ function closePanel() {
     if (dlg.open) dlg.close();
 }
 
-function promptText({ title, text, placeholder, ok }) {
+function promptText({ title, text, placeholder, ok, maxLength }) {
     return new Promise((resolve) => {
         const dlg = $("textDialog");
         const input = $("textInput");
@@ -760,6 +920,7 @@ function promptText({ title, text, placeholder, ok }) {
         $("textHint").textContent = "";
         input.value = "";
         input.placeholder = placeholder || "";
+        input.maxLength = maxLength || 80;
         $("textOk").textContent = ok || "Continue";
         const finish = (v) => { $("textOk").onclick = $("textCancel").onclick = $("textForm").onsubmit = dlg.oncancel = null; dlg.close(); resolve(v); };
         const submit = () => {
@@ -780,6 +941,8 @@ function promptText({ title, text, placeholder, ok }) {
 // Wiring (once)
 // ======================================================================
 export function wire() {
+    $("attachBtn").addEventListener("click", () => $("fileInput").click());
+    $("fileInput").addEventListener("change", () => sendFile($("fileInput").files[0]).catch((e) => toast(e.message, "danger")));
     $("wsNewBtn").addEventListener("click", () => createWorkspace().catch((e) => toast(e.message, "danger")));
     $("wsJoinBtn").addEventListener("click", () => joinWorkspace().catch((e) => toast(e.message, "danger")));
 }

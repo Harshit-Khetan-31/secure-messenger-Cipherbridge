@@ -25,3 +25,14 @@ Checked by running it in the project `.venv`:
   shared secret and counter, so channel and 1:1 message keys never collide.
 - `crypto_aead_xchacha20poly1305_ietf_*` with associated data `"ws-name"` / `"ch-name"` refuses a name opened under another context.
 - `crypto_generichash(32, bytes)` + base64url (no padding) for `Crypto.keyTag` (first 16 chars, 96 bits) and `Crypto.hashText`.
+
+## Floci (local AWS emulator) and boto3 (step 11.3)
+- Checked 2026-11-29 (web search, Floci README / pkg pages): image `floci/floci:latest` (the older `hectorvent/floci`
+  name is no longer updated); every AWS service on one port, `http://localhost:4566`; S3 is included.
+  Run: `docker run -d --name floci -p 4566:4566 floci/floci:latest`.
+- boto3 1.44.13 (pinned): `boto3.client("s3", endpoint_url=..., region_name=...)`; `head_bucket`, `create_bucket`,
+  `put_object`, `get_object(...)["Body"].read()`, `delete_object`; missing key -> `client.exceptions.NoSuchKey`.
+  Credentials come from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (Floci accepts any value, e.g. `test`).
+- Server settings (in `secrets/.env`, all optional): `FILE_STORAGE=s3`, `S3_ENDPOINT_URL=http://localhost:4566`,
+  `S3_BUCKET=secure-messenger-files`, `AWS_REGION=us-east-1`, `AWS_ACCESS_KEY_ID=test`, `AWS_SECRET_ACCESS_KEY=test`.
+  Without `FILE_STORAGE`, files go to `backend/data/blobs/`. Real AWS later: drop `S3_ENDPOINT_URL`, use real credentials.

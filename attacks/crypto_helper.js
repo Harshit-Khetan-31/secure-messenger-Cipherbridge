@@ -83,6 +83,21 @@ async function main() {
         } else if (action === "sign_text") {
             const sig = Crypto.signText(Crypto.fromBase64(input.identity_priv), input.text);
             console.log(JSON.stringify({ signature: sig }));
+        } else if (action === "encrypt_file") {
+            const f = Crypto.encryptFile(Crypto.fromBase64(input.data_b64));
+            console.log(JSON.stringify({ key: f.keyB64, hash: f.hashB64, blob_b64: Crypto.toBase64(f.blob) }));
+        } else if (action === "decrypt_file") {
+            try {
+                const bytes = Crypto.decryptFile(Crypto.fromBase64(input.blob_b64), input.key, input.hash);
+                console.log(JSON.stringify({ ok: true, data_b64: Crypto.toBase64(bytes) }));
+            } catch (e) {
+                console.log(JSON.stringify({ ok: false, error: e.message.split(":")[0] }));
+            }
+        } else if (action === "watermark") {
+            const tag = Crypto.watermarkTag(Crypto.fromBase64(input.ws_key_b64), input.channel, input.member);
+            console.log(JSON.stringify({ tag, text: input.text === undefined ? null : Crypto.addWatermark(input.text, tag) }));
+        } else if (action === "read_watermark") {
+            console.log(JSON.stringify({ tag: Crypto.readWatermark(input.text), clean: Crypto.stripWatermark(input.text) }));
         } else if (action === "key_tag") {
             console.log(JSON.stringify({ tag: Crypto.keyTag(input.identity_pub) }));
         } else if (action === "verify_roster") {

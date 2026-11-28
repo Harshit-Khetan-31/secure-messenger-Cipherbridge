@@ -34,6 +34,7 @@
         <symbol id="i-hash" viewBox="0 0 24 24"><path d="M9 4L7 20M17 4l-2 16M4.5 9h16M3.5 15h16"/></symbol>
         <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 5.2a3.5 3.5 0 0 1 0 6.6M18 14.8c2 .7 3.2 2.4 3.5 5.2"/></symbol>
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.1-8.1a3.4 3.4 0 0 1 4.8 4.8l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"/></symbol>
     </svg>
 
     <!-- ================= Sign in (Telegram) ================= -->
@@ -138,6 +139,8 @@
                             <button type="button" class="toggle-sensitive" id="sensitiveBtn" aria-pressed="false" aria-label="Sensitive message"><svg class="icon icon-sm"><use href="#i-clock"/></svg><span class="label">Sensitive</span></button>
                             <textarea id="text" rows="1" placeholder="Write a message" aria-label="Message"></textarea>
                         </div>
+                        <button class="icon-btn seal-btn" id="attachBtn" aria-label="Attach an encrypted file" title="Attach a file" hidden><svg class="icon"><use href="#i-clip"/></svg></button>
+                        <input type="file" id="fileInput" hidden>
                         <button class="icon-btn seal-btn" id="sealBtn" aria-label="Seal as a 🔒SM2 text for Telegram" title="Seal for Telegram"><svg class="icon"><use href="#i-share"/></svg></button>
                         <button class="btn btn-primary send-btn" id="sendBtn" aria-label="Send"><svg class="icon"><use href="#i-send"/></svg></button>
                     </div>

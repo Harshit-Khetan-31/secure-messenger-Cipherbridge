@@ -33,6 +33,8 @@ import test_session_theft
 import test_xss
 import test_channel_removed_member
 import test_roster_forgery
+import test_file_storage
+import test_leak_trace
 
 SERVER_URL = os.environ.get("SERVER_BASE", "http://127.0.0.1:8000")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,6 +84,8 @@ def run_suite():
         test_xss,
         test_channel_removed_member,
         test_roster_forgery,
+        test_file_storage,
+        test_leak_trace,
     ]
 
     results = []
@@ -176,6 +180,14 @@ def write_results_markdown(results):
         f.write("\n### Attack 12: Server Adds a Fake Member\n")
         f.write("- **Client v1 Result**: `fake member reads it`. v1 has no protected member list: the client sends to whatever names the server says are in the group, in plain text, so the server's own account (Mallory) reads it.\n")
         f.write("- **Client v2 Defense**: `fake member refused`. Every member list is signed by the workspace admin's Ed25519 identity key and checked with `Crypto.verifyRoster` (the same code the browser runs) against the admin key the member trusts. The server tried five tricks: adding Mallory to the signed list (signature fails, nothing is sent), replacing the list with one Mallory signed herself (refused), swapping Cat's public keys for Mallory's (the keys no longer match the signed list, so Cat is skipped and nothing is encrypted for Mallory), serving an older signed list that still had Mallory (refused as a rollback), and telling a new member that Mallory is the admin (refused: the invite code carries a tag of the real admin's key, and the app checks it before trusting any signature). Mallory can't decrypt anything, while the real admin still decrypts Bob's messages.\n")
+
+        f.write("\n### Attack 13: Steal the Stored Files\n")
+        f.write("- **Client v1 Result**: `plaintext readable`. v1 has no attachments, so people paste the content as a message, and it sits in the database as plain text.\n")
+        f.write("- **Client v2 Defense**: `only ciphertext, tamper caught`. The app encrypts each file on the device with its own random key (XChaCha20-Poly1305) and uploads only the ciphertext. The key and a BLAKE2b hash of the stored blob travel inside each member's end-to-end encrypted message. Reading the stored file (disk, or the S3 bucket in Floci) shows no plaintext; one changed byte, a swapped file and a wrong key are all refused; the member still opens the real file. Which storage was tested depends on `FILE_STORAGE` (local disk by default, `s3` for Floci).\n")
+
+        f.write("\n### Attack 14: Leak a Channel Message Without Being Caught\n")
+        f.write("- **Client v1 Result**: `can't tell who leaked`. Every member gets exactly the same text, so a forwarded copy points to no one.\n")
+        f.write("- **Client v2 Defense**: `leaker identified`. Each member's copy carries an invisible mark (zero-width characters) encoding a tag that only workspace members can compute (BLAKE2b keyed with the workspace key over channel and member). The marks travel inside the end-to-end encrypted message, so the server can't strip or forge them. The leaked copy is traced to Mallory, every copy to its owner, and a clean text accuses nobody. Limit: retyping the text or an app that strips invisible characters removes the mark; images get a visible name stamp instead.\n")
 
     print(f"\n📄 Results successfully recorded to {RESULTS_PATH}")
 

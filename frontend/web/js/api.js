@@ -10,7 +10,7 @@ export function whenUnauthorized(fn) { onUnauthorized = fn; }
 
 export async function api(path, options = {}) {
     const headers = Object.assign({}, options.headers || {});
-    if (options.body) headers["Content-Type"] = "application/json";
+    if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
     if (token) headers["Authorization"] = "Bearer " + token;
     const resp = await fetch(path, Object.assign({}, options, { headers }));
     if (resp.status === 401 && token) {

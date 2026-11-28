@@ -18,7 +18,7 @@ v2: the server refuses every one of these with the same 404, and deletes message
 
 import uuid
 import requests
-from client_sim import ClientV1, SERVER_BASE
+from client_sim import ClientV1, SERVER_BASE, register_account
 
 PAPER = "Exam paper set B, question 4 answer key"
 
@@ -38,7 +38,7 @@ def test_v1():
 
 
 def _account(name):
-    r = requests.post(f"{SERVER_BASE}/api/register", json={"username": name, "password": "correct horse 42"})
+    r = register_account(SERVER_BASE, name, "correct horse 42")
     r.raise_for_status()
     return {"Authorization": "Bearer " + r.json()["token"]}
 

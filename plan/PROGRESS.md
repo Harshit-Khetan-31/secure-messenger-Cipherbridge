@@ -54,6 +54,16 @@ Current sub-step: 11.1 contract + backend. Plan and reasons: `plan/IDEAS.md`, DE
   Attack 12 now also covers "server names a fake admin". Suite 12/12 PASS, both browser tests pass.
   Known limits (documented, not fixed): the workspace key isn't changed on removal; a server can freeze or withhold lists;
   1:1 and channel keys are the same in both directions of a pair (random nonces keep this safe; per-direction keys = later).
+- 11.3 (committed; only the Floci run is left, needs Docker Desktop): encrypted files in channels (paperclip; XChaCha20-Poly1305 per file, only ciphertext uploaded, key +
+  BLAKE2b hash inside each member's envelope); images open on a canvas with the viewer's name stamped across them; other
+  files download as plain bytes (no watermark); every channel text gets an invisible per-member mark, and "Check a leaked text"
+  names whose copy it was. `storage.py` has an S3 backend for Floci/AWS (boto3 pinned); Docker isn't installed yet, so it
+  is untested against Floci. Attacks 13 (stored files) and 14 (leak trace). Tests now wait out the sign-up rate limit
+  (30/min) instead of failing. Suite 14/14 PASS; browser test incl. image, download and leak check passes; old 1:1 test passes.
+  Review fixes: a received text must carry exactly one mark and it must be the receiver's own (stops framing); leak check
+  says "evidence, not proof" and also knows past members; marks use their own subkey; only exact mark sequences are
+  stripped; file names lose direction-changing characters; programs/scripts ask before saving; images over 40 MP refused;
+  file size checked; S3 bucket errors no longer hidden, new real-AWS buckets get public-access block + encryption at rest.
 
 Presentation on 2026-11-28: `python scripts\run_demo.py`, then follow `docs/DEMO.md`. User still to do: one rehearsal,
 a screen recording as backup, print `docs/RESULTS.md`. After the presentation: step 9 (public deployment).

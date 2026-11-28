@@ -48,11 +48,22 @@ def read_db_messages():
     finally:
         conn.close()
 
+def register_account(base_url: str, username: str, password: str) -> requests.Response:
+    """POST /api/register. The server allows 30 sign-ups per minute per IP (a real protection), and the full
+    suite creates more accounts than that, so on 429 we wait and try again instead of switching it off."""
+    import time
+    for _ in range(30):
+        resp = requests.post(f"{base_url}/api/register", json={"username": username, "password": password})
+        if resp.status_code != 429:
+            return resp
+        time.sleep(3)
+    return resp
+
 def run_crypto_helper(action: str, input_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     args = ["node", HELPER_JS, action]
     if input_data is not None:
         args.append(json.dumps(input_data))
-    proc = subprocess.run(args, capture_output=True, text=True, check=True)
+    proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", check=True)
     return json.loads(proc.stdout.strip())
 
 class ClientV1:
@@ -122,8 +133,7 @@ class ClientV2:
 
     def register(self):
         """Creates the account (password + session token), then publishes public keys."""
-        resp = requests.post(f"{self.base_url}/api/register",
-                             json={"username": self.username, "password": self.password})
+        resp = register_account(self.base_url, self.username, self.password)
         resp.raise_for_status()
         self.token = resp.json()["token"]
         resp = requests.post(f"{self.base_url}/api/keys", headers=self.auth_headers(), json={
