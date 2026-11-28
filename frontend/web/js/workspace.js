@@ -617,7 +617,10 @@ async function fanOut(chId, bodyFor, retried) {
             skipped.push(m.u);
             continue;
         }
-        const counter = (d().gout[m.u] || 0) + 1;
+        // Message numbers start from the current time in seconds (and still go up by at least 1), so they keep
+        // rising even if this browser lost its saved counters (closed mid-save, another tab, a restore).
+        // Otherwise we would reuse numbers the receiver already saw and they'd be refused as replays.
+        const counter = Math.max((d().gout[m.u] || 0) + 1, Math.floor(Date.now() / 1000));
         d().gout[m.u] = counter;
         const header = { version: 2, sender: me, recipient: m.u, counter, timestamp: ts, group: { ws: ch.ws, ch: ch.id, rv: ch.roster.version } };
         const key = Crypto.deriveGroupMessageKey(p.shared, counter);
@@ -625,7 +628,8 @@ async function fanOut(chId, bodyFor, retried) {
         Crypto.scrub(key);
         items.push({ recipient: m.u, payload: JSON.stringify({ header, nonce: env.nonceB64, ciphertext: env.ciphertextB64, signature: env.signatureB64 }) });
     }
-    vault.save();
+    // Save the new counters BEFORE anything leaves this device.
+    if (items.length && !vault.flush()) { toast("Not sent: this browser couldn't save its message counters.", "danger"); return null; }
     if (items.length) {
         const resp = await api(`/api/channels/${enc(ch.id)}/messages`, { method: "POST", body: JSON.stringify({ items }) });
         if (resp.status === 400 && !retried) {
