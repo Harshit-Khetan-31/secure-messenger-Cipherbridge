@@ -2,6 +2,12 @@
 
 What the AI did, which files it touched, and what was verified. Newest first.
 
+## 2026-11-29: step 11.3 Floci check (Claude Code)
+- Started the Floci container (`floci/floci:latest`, port 4566) with Docker; installed requirements (boto3 was missing in .venv).
+- User added the S3 settings to `secrets\.env` and started the server.
+- Verified: suite 14/14 PASS; boto3 listing shows bucket `secure-messenger-files` with 3 objects (written by attack 13).
+- Files touched: plan/TASKS.md, plan/PROGRESS.md, plan/AI-LOG.md only. No code changes.
+
 ## 2026-11-29: step 11.3 encrypted files and leak marks (Claude Code)
 - crypto.js (additive): encryptFile/decryptFile (XChaCha20-Poly1305, key per file, BLAKE2b hash of the blob),
   watermarkTag/addWatermark/readWatermark(s)/stripWatermark. workspace.js: paperclip upload (ciphertext only), file cards,

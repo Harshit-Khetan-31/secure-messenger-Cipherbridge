@@ -16,7 +16,7 @@ Each step has a ready prompt in `prompts/`.
   Plan: `plan/IDEAS.md` + DECISIONS 2026-11-29. Nothing that works today may break: old 10 attacks keep passing after every sub-step.
   - [x] 11.1 Contract + backend: workspaces, invites, signed rosters, channels, channel inbox, encrypted file storage (local) + test 11 server side
   - [x] 11.2 Web UI: workspace.js, admin approval + signed roster, fan-out send/receive in channels + tests 11/12
-  - [ ] 11.3 Encrypted files, Floci S3 storage, image watermark, hidden per-member text marks + tests 13/14
+  - [x] 11.3 Encrypted files, Floci S3 storage, image watermark, hidden per-member text marks + tests 13/14
   - [ ] 11.4 Metadata pack: encrypted names, padding, rough times, no IP logs + test 15
   - [ ] 11.5 (stretch) Sealed sender + delivery tokens + test 16
   - [ ] 11.6 PWA install, docs, full regression, merge into `upgrades`

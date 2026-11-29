@@ -23,6 +23,7 @@
   sensitive reveal/burn, key change blocks sending, accept and deliver again. No console errors.
 
 ## Last checkpoint
+- 2026-11-29 · `workspace` · 11.3 ticked: Floci verified (FILE_STORAGE=s3). Suite 14/14 PASS; bucket `secure-messenger-files` holds 3 ciphertext objects.
 - 2026-11-27 · `upgrades` · docs: report, demo script, viva answers; launcher. Suite 10/10 PASS (also from a clean clone).
 - 2026-11-27 · `upgrades` · feat: new attack tests (session reuse, XSS). Suite 10/10 PASS.
 - 2026-11-27 · `upgrades` · step 5 ticked after the phone check, phone layout fix. Suite 8/8 PASS.
@@ -54,7 +55,7 @@ Current sub-step: 11.1 contract + backend. Plan and reasons: `plan/IDEAS.md`, DE
   Attack 12 now also covers "server names a fake admin". Suite 12/12 PASS, both browser tests pass.
   Known limits (documented, not fixed): the workspace key isn't changed on removal; a server can freeze or withhold lists;
   1:1 and channel keys are the same in both directions of a pair (random nonces keep this safe; per-direction keys = later).
-- 11.3 (committed; only the Floci run is left, needs Docker Desktop): encrypted files in channels (paperclip; XChaCha20-Poly1305 per file, only ciphertext uploaded, key +
+- 11.3 done (Floci run verified 2026-11-29: suite 14/14 PASS with FILE_STORAGE=s3, 3 ciphertext objects in the bucket): encrypted files in channels (paperclip; XChaCha20-Poly1305 per file, only ciphertext uploaded, key +
   BLAKE2b hash inside each member's envelope); images open on a canvas with the viewer's name stamped across them; other
   files download as plain bytes (no watermark); every channel text gets an invisible per-member mark, and "Check a leaked text"
   names whose copy it was. `storage.py` has an S3 backend for Floci/AWS (boto3 pinned); Docker isn't installed yet, so it
@@ -90,9 +91,9 @@ a screen recording as backup, print `docs/RESULTS.md`. After the presentation: s
 ## Handoff
 2026-11-29 (end of day), branch `workspace`, last commit = channel counter fix. Docker Desktop is installed (not yet set up).
 Next session, in order:
-1. Floci: user starts Docker Desktop ("Engine running"), runs `docker run -d --name floci -p 4566:4566 floci/floci:latest`,
-   adds the 6 S3 lines from docs/API-NOTES.md to `secrets\.env` (Claude can't touch secrets/), `pip install -r backend\requirements.txt`.
-   Then restart the server, run the suite (attack 13 then reads the Floci bucket) and tick 11.3.
+1. Done 2026-11-29: Floci container `floci` runs (start again with `docker start floci`); S3 lines are in `secrets\.env`.
+   Docker CLI is not on PATH yet in old terminals: open a new one, or use
+   `C:\Users\harsh\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`.
 2. Step 11.4 metadata pack (encrypted names are done; padding, rough times, no IP logs, attack 15).
 3. 11.5 sealed sender (stretch), 11.6 PWA + docs + regression + merge into `upgrades`.
 Tip for testing: use separate Chrome profiles or browsers, not private windows (they delete keys when closed).
