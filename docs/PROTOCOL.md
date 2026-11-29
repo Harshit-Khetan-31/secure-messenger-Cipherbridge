@@ -105,6 +105,20 @@ When `is_sensitive == true`:
    - If `require_passphrase == true`, recipient must provide their local passphrase.
    - Argon2id verifies recipient presence before unlocking the decrypted buffer in memory.
 
+## Size padding and rough times (step 11.4)
+- **Texts:** the header carries `pad: 256`. Before encryption the text is padded with libsodium's `sodium.pad`
+  (ISO/IEC 7816-4: a 0x80 byte, then zeros) up to a multiple of 256 bytes; after decryption `sodium.unpad` removes it.
+  The flag is inside the header, which is both the AEAD associated data and part of the signed data, so removing it is
+  caught. Allowed values: whole numbers 16 to 4096. A header without `pad` (messages from before 11.4) is not padded.
+- **Files:** padded to a multiple of 64 KB before XChaCha20-Poly1305, associated data `"sm2-file-v2"`. Files from
+  before 11.4 used `"sm2-file-v1"` without padding; the receiver tries v2 first, then v1. The tag only checks out under
+  the label the sender used, and only someone with the file key can make either kind.
+- **Times:** v2 1:1 messages are stored with the time rounded down to the hour (channels already were). Order uses the
+  message id. v1 keeps exact times on purpose. Exception: a message with a timer keeps an exact `expires_at` so the
+  server deletes it on time, which also gives away its send time (delete time minus the timer).
+- **No access log:** `backend/app/main.py` turns off uvicorn's access log (IP, time and URL of every request).
+- **Limit:** only the exact size is hidden, not the size bucket. Attack 15 (`attacks/test_metadata.py`) checks all four.
+
 ## Keys stored on the device (v2 web client)
 
 - At sign-up the browser generates the Ed25519 identity key pair and the X25519 exchange key pair.

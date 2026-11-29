@@ -283,4 +283,6 @@ a.brand { color: var(--ink); text-decoration: none; }
 .file-bubble .file-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-bubble .file-info span { font-size: 12px; opacity: 0.8; }
 .file-bubble .btn { height: 30px; padding: 0 10px; font-size: 13px; }
-.wm-canvas { width: 100%; height: auto; border-radius: var(--r-md); border: 1px solid var(--line); }
+.wm-canvas { width: 100%; height: auto; border-radius: var(--r-md); border: 1px solid var(--line); cursor: zoom-in; display: block; }
+.wm-frame { max-height: 70vh; overflow: auto; border-radius: var(--r-md); }
+.wm-frame.zoomed .wm-canvas { width: auto; max-width: none; cursor: zoom-out; }

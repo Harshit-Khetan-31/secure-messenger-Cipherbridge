@@ -17,7 +17,7 @@ Each step has a ready prompt in `prompts/`.
   - [x] 11.1 Contract + backend: workspaces, invites, signed rosters, channels, channel inbox, encrypted file storage (local) + test 11 server side
   - [x] 11.2 Web UI: workspace.js, admin approval + signed roster, fan-out send/receive in channels + tests 11/12
   - [x] 11.3 Encrypted files, Floci S3 storage, image watermark, hidden per-member text marks + tests 13/14
-  - [ ] 11.4 Metadata pack: encrypted names, padding, rough times, no IP logs + test 15
+  - [x] 11.4 Metadata pack: encrypted names, padding, rough times, no IP logs + test 15
   - [ ] 11.5 (stretch) Sealed sender + delivery tokens + test 16
   - [ ] 11.6 PWA install, docs, full regression, merge into `upgrades`
 - [ ] 10. Email + forgot password: verified email at sign-up, single-use hashed reset links (30 min), same answer for unknown accounts, all sessions ended on reset, optional recovery key so a reset keeps keys/history; attack tests for token guessing/reuse/expiry/enumeration (after the presentation, with step 9)

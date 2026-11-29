@@ -61,9 +61,12 @@ def register_account(base_url: str, username: str, password: str) -> requests.Re
 
 def run_crypto_helper(action: str, input_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     args = ["node", HELPER_JS, action]
+    stdin_text = None
     if input_data is not None:
-        args.append(json.dumps(input_data))
-    proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", check=True)
+        # Sent through stdin: padded files (64 KB blocks) are too long for a Windows command line.
+        args.append("-")
+        stdin_text = json.dumps(input_data)
+    proc = subprocess.run(args, input=stdin_text, capture_output=True, text=True, encoding="utf-8", check=True)
     return json.loads(proc.stdout.strip())
 
 class ClientV1:

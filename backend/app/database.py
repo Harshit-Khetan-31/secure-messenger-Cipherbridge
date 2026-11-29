@@ -197,13 +197,22 @@ def get_keys(username: str) -> Optional[Dict[str, Any]]:
         return dict(row)
     return None
 
-def store_message(sender: str, recipient: str, payload: str, is_sensitive: bool = False, expires_at: Optional[str] = None) -> int:
+def store_message(sender: str, recipient: str, payload: str, is_sensitive: bool = False, expires_at: Optional[str] = None,
+                  rough_time: bool = False) -> int:
+    """rough_time=True (v2, step 11.4) stores the time rounded down to the hour, so a leaked database can't line up
+    exact send times. v1 keeps the exact second on purpose (it is the insecure target). Order uses id, not time."""
     conn = get_db_connection()
     with conn:
-        cursor = conn.execute("""
-            INSERT INTO messages (sender, recipient, payload, is_sensitive, expires_at)
-            VALUES (?, ?, ?, ?, ?)
-        """, (sender, recipient, payload, 1 if is_sensitive else 0, expires_at))
+        if rough_time:
+            cursor = conn.execute("""
+                INSERT INTO messages (sender, recipient, payload, is_sensitive, expires_at, created_at)
+                VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:00:00', 'now'))
+            """, (sender, recipient, payload, 1 if is_sensitive else 0, expires_at))
+        else:
+            cursor = conn.execute("""
+                INSERT INTO messages (sender, recipient, payload, is_sensitive, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+            """, (sender, recipient, payload, 1 if is_sensitive else 0, expires_at))
         msg_id = cursor.lastrowid
     conn.close()
     return msg_id

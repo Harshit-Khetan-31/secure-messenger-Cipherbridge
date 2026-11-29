@@ -35,6 +35,7 @@ import test_channel_removed_member
 import test_roster_forgery
 import test_file_storage
 import test_leak_trace
+import test_metadata
 
 SERVER_URL = os.environ.get("SERVER_BASE", "http://127.0.0.1:8000")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -86,6 +87,7 @@ def run_suite():
         test_roster_forgery,
         test_file_storage,
         test_leak_trace,
+        test_metadata,
     ]
 
     results = []
@@ -188,6 +190,10 @@ def write_results_markdown(results):
         f.write("\n### Attack 14: Leak a Channel Message Without Being Caught\n")
         f.write("- **Client v1 Result**: `can't tell who leaked`. Every member gets exactly the same text, so a forwarded copy points to no one.\n")
         f.write("- **Client v2 Defense**: `leaker identified`. Each member's copy carries an invisible mark (zero-width characters) encoding a tag that only workspace members can compute (BLAKE2b keyed with the workspace key over channel and member). The marks travel inside the end-to-end encrypted message, so the server can't strip or forge them. The leaked copy is traced to Mallory, every copy to its owner, and a clean text accuses nobody. Limit: retyping the text or an app that strips invisible characters removes the mark; images get a visible name stamp instead.\n")
+
+        f.write("\n### Attack 15: The Server Learns Metadata\n")
+        f.write("- **Client v1 Result**: `exact size and time`. The text sits in the database as it was typed, so a short and a long message have different sizes, and the exact second is stored.\n")
+        f.write("- **Client v2 Defense**: `sizes padded, rough times`. Texts are padded inside the encryption to 256-byte blocks and files to 64 KB blocks (libsodium ISO/IEC 7816-4 padding), so \"ok\" and a long paragraph, or a 1 KB and a 50 KB file, look the same size in the database and in storage. 1:1 message times are stored rounded down to the hour, like channels. uvicorn's access log (IP address, time and URL of every request) is switched off. Removing the padding flag from the signed header is caught, and old unpadded messages still open. Limit: padding hides the exact length, not the rough size; the server still sees who talks to whom, roughly when, and the IP address while a request is being handled.\n")
 
     print(f"\n📄 Results successfully recorded to {RESULTS_PATH}")
 

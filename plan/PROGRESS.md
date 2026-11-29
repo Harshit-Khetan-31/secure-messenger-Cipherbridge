@@ -23,6 +23,7 @@
   sensitive reveal/burn, key change blocks sending, accept and deliver again. No console errors.
 
 ## Last checkpoint
+- 2026-11-29 · `workspace` · feat: 11.4 metadata pack (padding, rough times, no access log) + attack 15 + image stamp fix. Suite 15/15 PASS.
 - 2026-11-29 · `workspace` · 11.3 ticked: Floci verified (FILE_STORAGE=s3). Suite 14/14 PASS; bucket `secure-messenger-files` holds 3 ciphertext objects.
 - 2026-11-27 · `upgrades` · docs: report, demo script, viva answers; launcher. Suite 10/10 PASS (also from a clean clone).
 - 2026-11-27 · `upgrades` · feat: new attack tests (session reuse, XSS). Suite 10/10 PASS.
@@ -65,6 +66,18 @@ Current sub-step: 11.1 contract + backend. Plan and reasons: `plan/IDEAS.md`, DE
   says "evidence, not proof" and also knows past members; marks use their own subkey; only exact mark sequences are
   stripped; file names lose direction-changing characters; programs/scripts ask before saving; images over 40 MP refused;
   file size checked; S3 bucket errors no longer hidden, new real-AWS buckets get public-access block + encryption at rest.
+
+- 11.4 done 2026-11-29 (user opened images in channels by hand; image viewer then improved: stamp size follows the
+  shorter side, one full straight stamp across the middle of every image, click to zoom): texts padded to 256-byte
+  blocks (`pad` in the signed header, libsodium pad/unpad), files to 64 KB (AD "sm2-file-v2", v1 files still open),
+  v2 1:1 times rounded to the hour, uvicorn access log (IPs) off in main.py. Attack 15 `test_metadata.py`; helper input
+  now via stdin (padded files are too long for a Windows command line). Suite 15/15 PASS on a temp server; attack 15
+  fails 6 checks on the old code; both browser tests pass. Docs: PROTOCOL "Size padding", THREAT_MODEL limit 4.
+  Reviews (crypto + security): no critical/high. Fixed: BAD_HEADER keeps its own error, padded file buffer wiped,
+  honest comments, tunnel error lines no longer print URL paths; attack 15 now also checks old v1 files open and a
+  changed padded file is refused (no fallback). Kept on purpose + documented: exact `expires_at` for timer messages
+  (deletes on time, but reveals send time). Accepted: dedup key id@hour could skip a message after a DB reset in the
+  same hour (lab only).
 
 Presentation on 2026-11-28: `python scripts\run_demo.py`, then follow `docs/DEMO.md`. User still to do: one rehearsal,
 a screen recording as backup, print `docs/RESULTS.md`. After the presentation: step 9 (public deployment).

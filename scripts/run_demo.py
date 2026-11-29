@@ -73,7 +73,8 @@ def start_tunnel(exe: str, port: int, timeout: float = 60):
                 if m:
                     found["url"] = m.group(0)
             if " ERR " in line:
-                print("[tunnel] " + line.rstrip(), flush=True)
+                # Step 11.4: cut the line at the first URL path, so usernames in /api/... paths aren't printed.
+                print("[tunnel] " + re.sub(r"(https?://\S+?)?/\S*", "/…", line.rstrip()), flush=True)
 
     threading.Thread(target=reader, daemon=True).start()
     end = time.time() + timeout

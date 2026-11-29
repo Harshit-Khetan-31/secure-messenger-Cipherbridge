@@ -20,6 +20,7 @@ This report records the automated attack tests executed against **Client v1** (N
 | Server adds fake member | fake member reads it | fake member reads it | fake member refused | fake member refused | **✅ PASS** |
 | Steal stored files | plaintext readable | plaintext readable | only ciphertext, tamper caught | only ciphertext, tamper caught | **✅ PASS** |
 | Trace a leaked copy | can't tell who leaked | can't tell who leaked | leaker identified | leaker identified | **✅ PASS** |
+| Server learns metadata | exact size and time | exact size and time | sizes padded, rough times | sizes padded, rough times | **✅ PASS** |
 
 ---
 
@@ -80,3 +81,7 @@ This report records the automated attack tests executed against **Client v1** (N
 ### Attack 14: Leak a Channel Message Without Being Caught
 - **Client v1 Result**: `can't tell who leaked`. Every member gets exactly the same text, so a forwarded copy points to no one.
 - **Client v2 Defense**: `leaker identified`. Each member's copy carries an invisible mark (zero-width characters) encoding a tag that only workspace members can compute (BLAKE2b keyed with the workspace key over channel and member). The marks travel inside the end-to-end encrypted message, so the server can't strip or forge them. The leaked copy is traced to Mallory, every copy to its owner, and a clean text accuses nobody. Limit: retyping the text or an app that strips invisible characters removes the mark; images get a visible name stamp instead.
+
+### Attack 15: The Server Learns Metadata
+- **Client v1 Result**: `exact size and time`. The text sits in the database as it was typed, so a short and a long message have different sizes, and the exact second is stored.
+- **Client v2 Defense**: `sizes padded, rough times`. Texts are padded inside the encryption to 256-byte blocks and files to 64 KB blocks (libsodium ISO/IEC 7816-4 padding), so "ok" and a long paragraph, or a 1 KB and a 50 KB file, look the same size in the database and in storage. 1:1 message times are stored rounded down to the hour, like channels. uvicorn's access log (IP address, time and URL of every request) is switched off. Removing the padding flag from the signed header is caught, and old unpadded messages still open. Limit: padding hides the exact length, not the rough size; the server still sees who talks to whom, roughly when, and the IP address while a request is being handled.

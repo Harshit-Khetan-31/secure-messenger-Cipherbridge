@@ -7,6 +7,7 @@ Mounts API routes and serves static web clients:
 - /tg : CipherBridge Telegram Mini App (the v2 client, signed in through Telegram)
 """
 
+import logging
 import os
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +25,11 @@ except ImportError:
     pass
 
 from . import database, routes, workspace_db, workspace_routes
+
+# Step 11.4: no IP logs. uvicorn's access log prints every visitor's IP address, the time and the URL to the terminal,
+# which would build a "who was online when" record. Turned off here so it's off however the server is started.
+# (Rate limiting still looks at the IP in memory for one minute; it is never written down.)
+logging.getLogger("uvicorn.access").disabled = True
 
 app = FastAPI(
     title="Secure Messenger Lab",

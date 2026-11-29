@@ -28,7 +28,9 @@ const REFRESH_MS = 15000;
 const WS_NAME = "ws-name";        // associated data for encrypted names
 const CH_NAME = "ch-name";
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;   // the server makes ids like this; anything else is refused
-const MAX_FILE = 10 * 1024 * 1024 - 1024;            // the server takes 10 MB of ciphertext
+// Plain file size cap. Padded to 64 KB blocks this is at most 10 MB, plus 40 bytes of nonce and tag, which fits the
+// server's limit (10 MB + 4 KB). Keep the 1 KB margin: a file of exactly 10 MB would pad to one block more.
+const MAX_FILE = 10 * 1024 * 1024 - 1024;
 const SHOWABLE = ["image/png", "image/jpeg", "image/gif", "image/webp"];   // shown with a watermark; no SVG
 const enc = (x) => encodeURIComponent(String(x));   // every id that goes into a URL
 
@@ -622,7 +624,7 @@ async function fanOut(chId, bodyFor, retried) {
         // Otherwise we would reuse numbers the receiver already saw and they'd be refused as replays.
         const counter = Math.max((d().gout[m.u] || 0) + 1, Math.floor(Date.now() / 1000));
         d().gout[m.u] = counter;
-        const header = { version: 2, sender: me, recipient: m.u, counter, timestamp: ts, group: { ws: ch.ws, ch: ch.id, rv: ch.roster.version } };
+        const header = { version: 2, sender: me, recipient: m.u, counter, timestamp: ts, group: { ws: ch.ws, ch: ch.id, rv: ch.roster.version }, pad: Crypto.PAD_TEXT };
         const key = Crypto.deriveGroupMessageKey(p.shared, counter);
         const env = Crypto.encryptEnvelope(myKeys.identity.privateKey, key, JSON.stringify(bodyFor(m.u)), header);
         Crypto.scrub(key);
@@ -752,26 +754,54 @@ async function showWatermarked(f, bytes) {
         return toast("This image is too large to show safely (over 40 megapixels).", "danger");
     }
     const bmp = img;
-    const scale = Math.min(1, 900 / bmp.width);
-    const canvas = el("canvas", { class: "wm-canvas" });
-    canvas.width = Math.round(bmp.width * scale);
-    canvas.height = Math.round(bmp.height * scale);
+    // The whole image is always drawn (never cropped), shrunk to at most 1800 px wide so it stays sharp when zoomed.
+    const scale = Math.min(1, 1800 / bmp.width);
+    const canvas = el("canvas", { class: "wm-canvas", title: "Click to see full size" });
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
     const g = canvas.getContext("2d");
     g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     URL.revokeObjectURL(url);
+    const W = canvas.width, H = canvas.height;
     const stamp = me + " · " + new Date().toLocaleString();
-    const size = Math.max(14, Math.round(canvas.width / 28));
-    g.font = "700 " + size + "px system-ui, sans-serif";
+    const fontOf = (px) => "700 " + px + "px system-ui, sans-serif";
+
+    // 1. Faint diagonal tiles over the whole picture. The text size follows the SHORTER side, so a thin strip
+    //    (a few lines of a terminal) still gets readable stamps instead of tiny, cut-off ones.
+    const size = Math.max(12, Math.round(Math.min(W / 28, H / 5)));
+    g.font = fontOf(size);
     g.fillStyle = "rgba(200, 30, 30, 0.28)";
     g.save();
     g.rotate(-Math.PI / 7);
     const step = g.measureText(stamp).width + size * 3;
-    for (let y = -canvas.height; y < canvas.height * 2; y += size * 4) {
-        for (let x = -canvas.width; x < canvas.width * 2; x += step) g.fillText(stamp, x, y);
+    for (let y = -H - W; y < (H + W) * 2; y += size * 4) {
+        for (let x = -W - H; x < (W + H) * 2; x += step) g.fillText(stamp, x, y);
     }
     g.restore();
-    showPanel(f.name, "Decrypted on this device. Your name is stamped on it: if a photo of it leaks, it shows whose copy it was.",
-        [canvas], [btn("Close", "primary", closePanel)]);
+
+    // 2. One straight stamp across the middle, sized so it always fits whole: at least one full, readable copy of
+    //    the name on every image, whatever its shape.
+    let mid = Math.max(10, Math.round(H / 3));
+    g.font = fontOf(mid);
+    const wMid = g.measureText(stamp).width;
+    if (wMid > W * 0.9) mid = Math.max(10, Math.floor(mid * (W * 0.9) / wMid));
+    g.font = fontOf(mid);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineWidth = Math.max(2, mid / 8);
+    g.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    g.fillStyle = "rgba(200, 30, 30, 0.5)";
+    g.strokeText(stamp, W / 2, H / 2);
+    g.fillText(stamp, W / 2, H / 2);
+
+    // Click toggles between "fit to the window" and full size (scrolls inside the box).
+    const frame = el("div", { class: "wm-frame" }, canvas);
+    canvas.addEventListener("click", () => {
+        const zoomed = frame.classList.toggle("zoomed");
+        canvas.title = zoomed ? "Click to fit the window" : "Click to see full size";
+    });
+    showPanel(f.name, "Decrypted on this device. Your name is stamped on it: if a photo of it leaks, it shows whose copy it was. Click the image to zoom.",
+        [frame], [btn("Close", "primary", closePanel)]);
 }
 
 // ---------- leak tracing ----------

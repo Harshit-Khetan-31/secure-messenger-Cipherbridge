@@ -58,7 +58,12 @@ plaintext, never a private key.
 3. **Recipients can always keep a copy.** Expiry and view-once are enforced by the recipient's app; a modified client,
    a debugger or a photo of the screen gets around them.
 4. **Metadata is visible.** The server (and Telegram, for 🔒SM2 texts) sees who talks to whom, when, and roughly how long
-   the messages are.
+   the messages are. Step 11.4 reduces this, it doesn't remove it: texts are padded to 256-byte blocks and files to
+   64 KB blocks (so only a size bucket shows), v2 message times are stored rounded down to the hour, and the server
+   doesn't write an access log with IP addresses. The server still sees the IP address while handling a request, who
+   sends to whom, the rough send time, and big size differences (a 3 KB essay is still bigger than "ok").
+   Messages with a timer are an exception: their server-side delete time (`expires_at`) is kept exact, so the server
+   deletes them on time, and send time = delete time minus the timer. We chose on-time deletion over hiding the time.
 5. **Transport.** On a laptop the server runs on plain `http://localhost`. Through the cloudflared tunnel the phone talks
    HTTPS to Cloudflare, which forwards to the laptop. Cloudflare could see the (already encrypted) traffic and the
    session tokens. A public deployment needs HTTPS end to end.

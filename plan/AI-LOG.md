@@ -2,6 +2,17 @@
 
 What the AI did, which files it touched, and what was verified. Newest first.
 
+## 2026-11-29: step 11.4 metadata pack (Claude Code)
+- crypto.js: text padding (`pad` in the signed header, libsodium pad/unpad, 256 B), file padding (64 KB, AD "sm2-file-v2",
+  v1 files still open). chat.js/workspace.js set `pad`. database.py/routes.py: v2 1:1 times rounded to the hour.
+  main.py: uvicorn access log off. run_demo.py: tunnel error lines without URL paths. workspace.js/app.css: image stamp
+  readable on thin images, one full stamp across the middle, click to zoom.
+- Attack 15 `attacks/test_metadata.py`; crypto_helper reads input from stdin (Windows command-line limit), legacy file builder.
+- Verified: suite 15/15 PASS on temp servers; attack 15 fails 6 checks on the old code; both browser tests pass
+  (also with a 1200x110 image); crypto-auditor + security-reviewer: no critical/high, low findings fixed.
+- Human: user opened images in a channel and reported the thin-image stamp problem (fixed).
+- Kept on purpose: exact `expires_at` for timer messages (documented in THREAT_MODEL/PROTOCOL).
+
 ## 2026-11-29: step 11.3 Floci check (Claude Code)
 - Started the Floci container (`floci/floci:latest`, port 4566) with Docker; installed requirements (boto3 was missing in .venv).
 - User added the S3 settings to `secrets\.env` and started the server.

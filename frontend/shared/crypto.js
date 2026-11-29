@@ -166,7 +166,13 @@ const Crypto = {
         // Every message also has its own key, so a nonce is never reused with the same key.
         const nonce = s.randombytes_buf(s.crypto_aead_chacha20poly1305_ietf_NPUBBYTES);
         const headerBytes = s.from_string(JSON.stringify(headerObj));
-        const plaintextBytes = s.from_string(plaintextStr);
+        // Step 11.4: if the header says pad: N, the text is padded up to a multiple of N bytes first
+        // (libsodium's ISO/IEC 7816-4 padding), so the server sees only the text's size bucket, not its exact length.
+        // (The header itself is not encrypted: sender, recipient, counter, time and flags stay visible.)
+        // The flag lives in the header, which the AEAD tag and the signature both cover, so removing it is
+        // detected and the message is rejected.
+        const padBlock = this.padBlockOf(headerObj);
+        const plaintextBytes = padBlock ? s.pad(s.from_string(plaintextStr), padBlock) : s.from_string(plaintextStr);
 
         // Encrypt with ChaCha20-Poly1305 AEAD
         const ciphertextBytes = s.crypto_aead_chacha20poly1305_ietf_encrypt(
@@ -211,6 +217,7 @@ const Crypto = {
         const nonce = this.fromBase64(nonceB64);
         const ciphertext = this.fromBase64(ciphertextB64);
         const headerBytes = s.from_string(JSON.stringify(headerObj));
+        const padBlock = this.padBlockOf(headerObj); // a bad value throws BAD_HEADER here, with its own clear error
 
         try {
             const decryptedBytes = s.crypto_aead_chacha20poly1305_ietf_decrypt(
@@ -220,10 +227,19 @@ const Crypto = {
                 nonce,
                 messageKey
             );
-            return s.to_string(decryptedBytes);
+            return s.to_string(padBlock ? s.unpad(decryptedBytes, padBlock) : decryptedBytes);
         } catch (err) {
             throw new Error("INTEGRITY_CHECK_FAILED: AEAD Poly1305 authentication tag failed! Ciphertext or header was modified.");
         }
+    },
+
+    /** Text padding block from a header: 0 (old messages, no padding) or a whole number from 16 to 4096. */
+    PAD_TEXT: 256,
+    padBlockOf(headerObj) {
+        const p = headerObj && headerObj.pad;
+        if (p === undefined) return 0;
+        if (!Number.isInteger(p) || p < 16 || p > 4096) throw new Error("BAD_HEADER: unsupported padding.");
+        return p;
     },
 
     /**
@@ -347,12 +363,15 @@ const Crypto = {
      * "sm2-file-v1". Returns { keyB64, hashB64, blob } where blob = nonce || ciphertext (what gets uploaded) and
      * hash = BLAKE2b(blob), so the receiver also checks it got exactly the blob the sender meant.
      * The key and hash travel only inside each member's normal encrypted envelope.
+     * Step 11.4: the file is first padded up to a multiple of 64 KB (libsodium pad), so the stored blob shows only
+     * a size bucket. Padded files use associated data "sm2-file-v2"; old unpadded files ("sm2-file-v1") still open.
      */
+    PAD_FILE: 64 * 1024,
     encryptFile(bytes) {
         const s = this.sodium;
         const key = s.crypto_aead_xchacha20poly1305_ietf_keygen();
         const nonce = s.randombytes_buf(s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
-        const ct = s.crypto_aead_xchacha20poly1305_ietf_encrypt(bytes, s.from_string("sm2-file-v1"), null, nonce, key);
+        const ct = s.crypto_aead_xchacha20poly1305_ietf_encrypt(s.pad(bytes, this.PAD_FILE), s.from_string("sm2-file-v2"), null, nonce, key);
         const blob = new Uint8Array(nonce.length + ct.length);
         blob.set(nonce, 0);
         blob.set(ct, nonce.length);
@@ -367,8 +386,17 @@ const Crypto = {
         if (this.toBase64(s.crypto_generichash(32, blob)) !== hashB64) throw new Error("FILE_SWAPPED: this isn't the file that was sent.");
         const n = s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES;
         const key = this.fromBase64(keyB64);
+        const nonce = blob.slice(0, n), ct = blob.slice(n);
         try {
-            return s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, blob.slice(n), s.from_string("sm2-file-v1"), blob.slice(0, n), key);
+            // New padded files first; the tag only checks out under the label the sender really used.
+            let padded = null;
+            try { padded = s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ct, s.from_string("sm2-file-v2"), nonce, key); } catch (e) { /* maybe an old file */ }
+            if (padded) {
+                const out = s.unpad(padded, this.PAD_FILE).slice(); // copy, then wipe the padded buffer
+                s.memzero(padded);
+                return out;
+            }
+            return s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ct, s.from_string("sm2-file-v1"), nonce, key);
         } catch (e) {
             throw new Error("FILE_TAMPERED: the file failed its tamper check.");
         } finally {

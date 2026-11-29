@@ -432,6 +432,7 @@ async function sealFor(peer, value, flags, channel) {
         ttl_seconds: flags.ttl_seconds,
         one_time_view: flags.one_time_view,
         require_passphrase: flags.require_passphrase,
+        pad: Crypto.PAD_TEXT, // step 11.4: the text is padded to 256-byte blocks, so the server can't see its exact length
     };
     if (channel) header.channel = channel; // signed and authenticated like the rest of the header
     const messageKey = Crypto.deriveMessageKey(p.shared, counter);

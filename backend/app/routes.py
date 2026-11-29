@@ -113,6 +113,7 @@ def send_message(req: MessageSendRequest, user: str = Depends(require_user)):
         payload=req.payload,
         is_sensitive=bool(req.is_sensitive),
         expires_at=expires_at,
+        rough_time=True,  # step 11.4: v2 stores only the hour
     )
     return {"status": "ok", "message_id": msg_id, "expires_at": expires_at}
 

@@ -16,7 +16,10 @@ const Crypto = window.Crypto;
 async function main() {
     await Crypto.init();
     const action = process.argv[2];
-    const input = process.argv[3] ? JSON.parse(process.argv[3]) : {};
+    // Input comes as the 2nd argument, or as "-" = read it from stdin (big inputs such as padded files are
+    // longer than the Windows command-line limit of about 32 000 characters).
+    const raw = process.argv[3] === "-" ? require("fs").readFileSync(0, "utf8") : process.argv[3];
+    const input = raw ? JSON.parse(raw) : {};
 
     try {
         if (action === "generate_keys") {
@@ -51,6 +54,8 @@ async function main() {
                 one_time_view: !!input.one_time_view,
                 require_passphrase: !!input.require_passphrase
             };
+            // Step 11.4: pad like chat.js (pass "pad": false to build an old-style unpadded message).
+            if (input.pad !== false) header.pad = Crypto.PAD_TEXT;
             // 🔒SM2 texts for Telegram carry channel = "telegram" as the last header field, like chat.js.
             if (input.channel) header.channel = input.channel;
 
@@ -86,6 +91,17 @@ async function main() {
         } else if (action === "encrypt_file") {
             const f = Crypto.encryptFile(Crypto.fromBase64(input.data_b64));
             console.log(JSON.stringify({ key: f.keyB64, hash: f.hashB64, blob_b64: Crypto.toBase64(f.blob) }));
+        } else if (action === "encrypt_file_legacy") {
+            // Test only: builds a file the way the app did before step 11.4 (no padding, label "sm2-file-v1"),
+            // to check that old files still open after the change.
+            const s = Crypto.sodium;
+            const key = s.crypto_aead_xchacha20poly1305_ietf_keygen();
+            const nonce = s.randombytes_buf(s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+            const ct = s.crypto_aead_xchacha20poly1305_ietf_encrypt(Crypto.fromBase64(input.data_b64), s.from_string("sm2-file-v1"), null, nonce, key);
+            const blob = new Uint8Array(nonce.length + ct.length);
+            blob.set(nonce, 0);
+            blob.set(ct, nonce.length);
+            console.log(JSON.stringify({ key: Crypto.toBase64(key), hash: Crypto.toBase64(s.crypto_generichash(32, blob)), blob_b64: Crypto.toBase64(blob) }));
         } else if (action === "decrypt_file") {
             try {
                 const bytes = Crypto.decryptFile(Crypto.fromBase64(input.blob_b64), input.key, input.hash);
@@ -111,7 +127,7 @@ async function main() {
             const shared = Crypto.computeSharedSecret(Crypto.fromBase64(input.sender_exchange_priv), input.recipient_exchange_pub);
             const key = Crypto.deriveGroupMessageKey(shared, input.counter);
             const header = { version: 2, sender: input.sender, recipient: input.recipient, counter: input.counter,
-                timestamp: input.timestamp || Date.now(), group: input.group };
+                timestamp: input.timestamp || Date.now(), group: input.group, pad: Crypto.PAD_TEXT };
             const env = Crypto.encryptEnvelope(Crypto.fromBase64(input.sender_identity_priv), key, JSON.stringify({ t: "text", text: input.text }), header);
             Crypto.scrub(key);
             console.log(JSON.stringify({ header, nonce: env.nonceB64, ciphertext: env.ciphertextB64, signature: env.signatureB64 }));
