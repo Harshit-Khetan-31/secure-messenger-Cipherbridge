@@ -78,6 +78,11 @@ Current sub-step: 11.1 contract + backend. Plan and reasons: `plan/IDEAS.md`, DE
   changed padded file is refused (no fallback). Kept on purpose + documented: exact `expires_at` for timer messages
   (deletes on time, but reveals send time). Accepted: dedup key id@hour could skip a message after a DB reset in the
   same hour (lab only).
+- 11.5 sealed sender skipped (2026-12-01, user agreed): it needs an unauthenticated send route (against rule 6) and the
+  server would still see the logged-in browser, IP and time. Goes under future work in the report.
+- 11.6 part 1 done 2026-12-01: installable app at /v2/ (manifest, icons, service worker that only serves an offline page
+  and never caches code/API/keys; Mini App excluded). New browser test `e2e_pwa.py` (6 steps) passes; 1:1 and workspace
+  tests pass (1:1 had one timing failure in 5 runs, not reproduced); suite 15/15 PASS. Next: docs, regression, merge.
 
 Presentation on 2026-11-28: `python scripts\run_demo.py`, then follow `docs/DEMO.md`. User still to do: one rehearsal,
 a screen recording as backup, print `docs/RESULTS.md`. After the presentation: step 9 (public deployment).

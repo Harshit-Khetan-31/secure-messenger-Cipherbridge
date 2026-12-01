@@ -36,6 +36,10 @@ def main():
     html = html[:start] + auth + html[end:]
 
     html = swap(html, "<title>Secure Messenger</title>", "<title>CipherBridge</title>")
+    # The install-as-app lines are for /v2/ only; Telegram opens the Mini App itself.
+    html = swap(html, '    <link rel="manifest" href="/v2/manifest.webmanifest">\n'
+                      '    <meta name="theme-color" content="#2550c0">\n'
+                      '    <link rel="apple-touch-icon" href="/v2/icons/icon-192.png">\n', "")
     html = swap(html, '<link rel="stylesheet" href="app.css">',
                 '<link rel="stylesheet" href="/v2/app.css">\n    <link rel="stylesheet" href="miniapp.css">')
     # Telegram's official Mini App script is the only external script allowed (see the telegram-miniapp skill).

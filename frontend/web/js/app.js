@@ -231,6 +231,11 @@ $("logoutBtn").addEventListener("click", async () => {
 whenUnauthorized(() => signOutLocal("Your session ended. Sign in again."));
 
 // ---------- boot ----------
+// Installable app (step 11.6): the service worker only shows an offline page; it never stores code, keys or messages.
+// This file is the /v2/ start-up only (the Telegram Mini App has its own), so the Mini App never registers it.
+if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/v2/sw.js", { scope: "/v2/" }).catch(() => { /* the app works without it */ });
+}
 chat.wire();
 Crypto.init().then(() => {
     $("cryptoStatus").hidden = true;
