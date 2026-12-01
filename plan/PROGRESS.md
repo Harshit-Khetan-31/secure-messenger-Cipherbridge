@@ -23,6 +23,7 @@
   sensitive reveal/burn, key change blocks sending, accept and deliver again. No console errors.
 
 ## Last checkpoint
+- 2026-12-01 · `upgrades` · docs: step 8 clean-clone dry run + screenshots. Clean clone 15/15 PASS, 3 browser tests pass; repo 15/15 PASS.
 - 2026-12-01 · `workspace` → `upgrades` · docs: step 11 docs + storage starts without Floci + attack 11 real ciphertext. Suite 15/15 PASS, 3 browser tests pass.
 - 2026-12-01 · `workspace` · feat: installable app (manifest, offline-only service worker). Suite 15/15 PASS.
 - 2026-11-29 · `workspace` · feat: 11.4 metadata pack (padding, rough times, no access log) + attack 15 + image stamp fix. Suite 15/15 PASS.
@@ -118,6 +119,11 @@ a screen recording as backup, print `docs/RESULTS.md`. After the presentation: s
 2026-12-01, step 11 finished and merged into `upgrades` (work continues on `upgrades`). Nothing pushed.
 - Floci: `docker start floci` before the server (start Docker Desktop first). If Floci is down the server still starts,
   only file upload/download fail.
-- Next: step 8 leftovers (screen recording, print RESULTS.md, a rehearsal with DEMO part 4b), then step 9 (public
-  deployment) and step 10 (email + reset). Push only when the user asks.
+- Step 8 (Claude's part) done 2026-12-01: clean clone of `upgrades` set up from START-HERE only: 15/15 PASS and all 3
+  browser tests pass. Found + fixed: START-HERE still said 10 attacks; an empty `FILE_STORAGE=` now means local disk;
+  1:1 browser test takes an optional server address; "How this message was protected" mentions padding.
+  12 screenshots in `docs/screenshots/` (real outputs; index in its README); DEMO points to them as a fallback.
+  User still to do: rehearsal + screen recording, print RESULTS.md, 2 hand screenshots (Telegram Web + Mini App, installed app).
+  User to add to `secrets/.env.example` (Claude can't edit secrets/): the 6 optional S3/Floci keys from docs/API-NOTES.md, empty.
+- Next: step 9 (public deployment), then step 10 (email + reset). Push only when the user asks.
 Tip for testing: use separate Chrome profiles or browsers, not private windows (they delete keys when closed).

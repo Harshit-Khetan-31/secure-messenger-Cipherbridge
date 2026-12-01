@@ -10,7 +10,7 @@ Each step has a ready prompt in `prompts/`.
 - [x] 5. Telegram bot + Mini App + initData check (`prompts/05-telegram.md`)
 - [x] 6. New attack tests (`prompts/06-attack-tests.md`)
 - [x] 7. Docs and report (`prompts/07-docs-report.md`)
-- [ ] 8. Demo prep (`prompts/08-demo-prep.md`): launcher, seed, DEMO.md, VIVA.md and clean-clone dry run done; left: the user's screen recording + printed RESULTS.md
+- [ ] 8. Demo prep (`prompts/08-demo-prep.md`): launcher, seed, DEMO.md, VIVA.md done; clean-clone dry run redone 2026-12-01 with the workspace (15/15, 3 browser tests); screenshots in `docs/screenshots/`; left for the user: screen recording of a rehearsal, printed RESULTS.md, 2 hand screenshots (Telegram, installed app)
 - [ ] 9. Public deployment: v2 + Mini App + bot online for anyone (after 6-8). v1 and lab endpoints off in public; real database with backups; bot in webhook mode; hosting choice TBD (Render/Railway/Fly vs Vercel + hosted Postgres); teacher suggested Floci (free local AWS emulator, Docker, port 4566) to build and test the AWS parts locally first: S3 for encrypted backups, DynamoDB for sessions/rate limits, Secrets Manager for the bot token, SES for reset emails
 - [x] 11. Campus Secure Workspace ("encrypted Slack for colleges"), on branch `workspace`; restore point tag `review-2026-11-28`.
   Plan: `plan/IDEAS.md` + DECISIONS 2026-11-29. Nothing that works today may break: old 10 attacks keep passing after every sub-step.

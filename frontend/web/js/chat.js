@@ -354,7 +354,8 @@ function showProtection(item) {
         ["Replay check", item.dir === "in"
             ? (item.via === "telegram" ? "Accepted: this message number had never been opened before" : "Accepted: number was higher than any seen before")
             : "The receiver rejects this number if it ever arrives again"],
-        ["Ciphertext", ctBytes + " bytes (your text plus a 16-byte tamper-check tag)"],
+        ["Ciphertext", ctBytes + " bytes (your text padded to a 256-byte block, plus a 16-byte tamper-check tag; " +
+            "older messages are not padded)"],
     ];
     $("protectFacts").replaceChildren(...facts.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
     $("protectWire").textContent = env ? (item.via === "telegram" ? Sm2.encode(env) + "\n\n" : "") + JSON.stringify(env, null, 2) : "(not available for this message)";

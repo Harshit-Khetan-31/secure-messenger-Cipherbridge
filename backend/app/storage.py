@@ -102,7 +102,8 @@ class S3Storage:
 
 
 def make_storage():
-    kind = os.environ.get("FILE_STORAGE", "local").strip().lower()
+    # An empty value (FILE_STORAGE= copied from .env.example) means the default: local disk.
+    kind = (os.environ.get("FILE_STORAGE") or "local").strip().lower()
     if kind == "local":
         return LocalStorage()
     if kind == "s3":

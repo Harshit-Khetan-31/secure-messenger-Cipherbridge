@@ -21,7 +21,8 @@ Part 4b (Campus Secure Workspace, about 90 s) is optional: skip it if time is sh
    - Phone: Telegram → your bot → **Open CipherBridge**, PIN entered, chat with **ishan** open
    - WhatsApp Web on the laptop (to receive the sealed text)
 5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 15/15 PASS.
-6. Have [RESULTS.md](RESULTS.md) printed or open as a backup.
+6. Have [RESULTS.md](RESULTS.md) printed or open as a backup, the [screenshots](screenshots/README.md) ready in a folder,
+   and your screen recording of one full rehearsal (Win+Alt+R records with the Xbox Game Bar; Win+Shift+R uses Snipping Tool).
 7. **For part 4b (workspace):**
    - If you show Floci: start Docker Desktop, run `docker start floci`, and check `secrets\.env` has the six S3 lines
      (README, "Optional: keep files in S3") **before** step 2, because the server connects to the bucket when it starts.
@@ -95,7 +96,8 @@ Run `python attacks\run_all_attacks.py`, or show the result you ran before. Poin
 | :--- | :--- |
 | Mini App won't load | The tunnel or laptop stopped. Ctrl+C the launcher and run `python scripts\run_demo.py` again (the bot gets the new address by itself). Reopen the Mini App. |
 | "Telegram login is not set up" | The token is missing in `secrets\.env`. Add it and restart the launcher. |
-| No internet at all | Skip part 4: show the web parts on `127.0.0.1` (they don't need the internet), and the printed RESULTS.md. |
+| No internet at all | Skip part 4: show the web parts on `127.0.0.1` (they don't need the internet), the printed RESULTS.md, and `docs\screenshots\`. |
+| Laptop or app fails completely | Play the screen recording, then walk through `docs\screenshots\` (attack table, database, 401, key change, image stamp). |
 | Port 8000 already in use | An old server is still running. Close that terminal, or restart the laptop's terminal windows, then start again. |
 | Attack suite shows a FAIL for the dump endpoint | `LAB_MODE=1` is set in `secrets\.env`. Remove it and restart. |
 | Black screen / endless loading in Telegram | You tapped an old button with a dead tunnel address. Send `/start` to the bot and use the new button (or the menu button). |

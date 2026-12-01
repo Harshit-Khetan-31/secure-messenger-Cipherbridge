@@ -1,8 +1,8 @@
 import sys, uuid
 from playwright.sync_api import sync_playwright, expect
 
-BASE = "http://127.0.0.1:8001/v2/"
 SHOTS = sys.argv[1]
+BASE = sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8001/v2/"   # optional: another server address
 uid = uuid.uuid4().hex[:5]
 A, B = f"alice{uid}", f"bob{uid}"
 PW_A, PW_B = "alice-pass-123", "bob-pass-12345"

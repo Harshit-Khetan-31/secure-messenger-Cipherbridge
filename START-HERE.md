@@ -2,9 +2,11 @@
 
 ## 1. What this is (1 min)
 A cybersecurity lab: an **insecure** messenger (v1) and a **hardened end-to-end encrypted** one (v2) share the same server.
-Ten automated attacks (MITM key swap, replay, tamper, DB dump, expired message, unauthorized access, forged Telegram login,
-Telegram reading the chat, stolen sessions, script injection) prove that v1 falls and v2 holds.
-v2 has accounts, keys stored on the device, and runs inside Telegram as the CipherBridge Mini App.
+Fifteen automated attacks (MITM key swap, replay, tamper, DB dump, expired message, unauthorized access, forged Telegram login,
+Telegram reading the chat, stolen sessions, script injection, and five on the workspace: removed member, fake member,
+stolen files, leak tracing, metadata) prove that v1 falls and v2 holds.
+v2 has accounts, keys stored on the device, encrypted workspaces with channels and files, installs as an app, and runs
+inside Telegram as the CipherBridge Mini App.
 
 ## 2. Set up (4 min) from the repo root
 ```powershell
@@ -18,7 +20,7 @@ copy secrets\.env.example secrets\.env # fill only when you reach the Telegram s
 ## 3. Prove it works (2 min)
 ```powershell
 python scripts\run_demo.py --no-telegram   # starts the server; leave it running
-python attacks\run_all_attacks.py          # in a second terminal: expect 10/10 PASS
+python attacks\run_all_attacks.py          # in a second terminal: expect 15/15 PASS
 ```
 Open http://127.0.0.1:8000/v1/ and /v2/. Try the Alice/Bob walkthrough in `README.md`. For the presentation follow `docs/DEMO.md`.
 

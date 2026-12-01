@@ -2,6 +2,15 @@
 
 What the AI did, which files it touched, and what was verified. Newest first.
 
+## 2026-12-01: step 8 dry run and screenshots (Claude Code)
+- Cloned `upgrades` into a temp folder, followed START-HERE (venv, requirements, .env from the example, run_demo.py
+  --no-telegram on port 8005): suite 15/15 PASS, e2e_one_to_one / e2e_workspace / e2e_pwa pass, no stray files.
+- Fixed: START-HERE attack count, empty FILE_STORAGE treated as local (storage.py), 1:1 test server address argument,
+  chat.js ciphertext label mentions padding, DEMO fallback rows.
+- Screenshots: 4 rendered from real outputs (suite run, DB rows, HTTP answers, Floci bucket) + 8 from the browser tests,
+  in docs/screenshots/ with a README.
+- Verified: repo suite 15/15 PASS and 1:1 browser test after the fixes. Human: not yet (recording, printing).
+
 ## 2026-12-01: step 11.6 installable app, docs, regression, merge (Claude Code)
 - Installable app: `frontend/web/manifest.webmanifest`, `sw.js` (offline page only; never caches code/API/keys),
   `offline.html`, icons (PNG rendered from `icons/icon.svg` with Playwright), manifest link in `index.html`, registration
