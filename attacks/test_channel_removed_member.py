@@ -16,9 +16,10 @@ v2: the server refuses every one of these with the same 404, and deletes message
 (Step 11.2 adds the client side: new messages are never even encrypted for a removed member.)
 """
 
+import base64
 import uuid
 import requests
-from client_sim import ClientV1, SERVER_BASE, register_account
+from client_sim import ClientV1, SERVER_BASE, register_account, run_crypto_helper
 
 PAPER = "Exam paper set B, question 4 answer key"
 
@@ -56,7 +57,9 @@ def test_v2():
     ch = requests.post(f"{S}/api/ws/{ws}/channels", json={"name_enc": "opaque"}, headers=H[admin]).json()["id"]
     requests.put(f"{S}/api/channels/{ch}/roster", headers=H[admin], json={
         "version": 1, "members": [admin, bob, mallory], "roster": "signed-roster-v1", "signature": "sig"}).raise_for_status()
-    fid = requests.post(f"{S}/api/files?channel={ch}", data=b"\x8f" * 2048,
+    # A real encrypted file (like the app makes), so storage only ever holds ciphertext, even from tests.
+    blob = base64.b64decode(run_crypto_helper("encrypt_file", {"data_b64": base64.b64encode(b"exam paper").decode()})["blob_b64"])
+    fid = requests.post(f"{S}/api/files?channel={ch}", data=blob,
                         headers={**H[admin], "Content-Type": "application/octet-stream"}).json()["id"]
     # A message is waiting for Mallory when she is removed.
     requests.post(f"{S}/api/channels/{ch}/messages", headers=H[admin], json={

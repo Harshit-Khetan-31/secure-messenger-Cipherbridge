@@ -55,8 +55,9 @@ It is the same signed and encrypted v2 envelope, base64url-encoded, with `channe
 it can't be pushed into the normal inbox. Telegram can't read or change it without detection. It does still see who
 is in the chat, when, and roughly how long the message is (metadata).
 
-## 9. Is this forward secrecy?
-No, and we say so. Each message has its own key, but all keys come from one long-term shared secret. If someone saved
+## 9. If a key is stolen later, are old messages still safe?
+No, and we say so. We have per-message keys, but no Double Ratchet yet: each message has its own key, but all keys come
+from one long-term shared secret, so stealing that secret exposes the whole conversation. If someone saved
 the ciphertext and later steals a private key, they can read those messages. Signal fixes this with the Double
 Ratchet, which is our first item of future work.
 
@@ -78,3 +79,48 @@ never the real one.
 ## 13. What would you change to make it public?
 An always-on host with HTTPS end to end, a real database with backups, the bot in webhook mode, the v1 target and lab
 endpoints switched off, rate limits that survive restarts, and a Content-Security-Policy header.
+
+## Workspaces (step 11)
+
+## 14. How does a channel message stay end-to-end encrypted when it goes to many people?
+Fan-out: the sender's app encrypts the message once for each member, with the same pairwise keys as 1:1 chats (a
+separate KDF context, so channel keys never equal 1:1 keys). The server gets one ciphertext per member. It checks the sender is a
+member at upload time, then stores the messages without the sender's name. It can't read them, but it knows who is in
+the channel. (`frontend/web/js/workspace.js`, `contracts/API.md`)
+
+## 15. The server decides who is in a channel. What stops it from adding itself?
+The member list is signed by the admin's Ed25519 key, and every app checks the signature against the admin key it
+trusts before encrypting. A new member learns the admin's key from the invite code: the part after the dot is a hash of
+the admin's key, so the server can't swap in a fake admin. Older lists (rollback) and different lists with the same
+version are refused, and each member's keys must match the signed list. (`test_roster_forgery.py`, five tricks, all refused)
+
+## 16. What happens when someone is removed? Can they still read?
+The server deletes messages waiting for them, bans them, cancels open invite codes and answers 404 to everything in
+that workspace. The admin's app uploads a new signed list, so nobody encrypts for them any more. Honest limit: the
+workspace key isn't changed, so they keep it and the names they already saw. (`test_channel_removed_member.py`)
+
+## 17. How are files protected, and what is Floci?
+The app encrypts each file on the device with XChaCha20-Poly1305 and a fresh random key, and uploads only ciphertext.
+The key and a BLAKE2b hash of the stored blob go inside each member's encrypted message, so a changed or swapped file is
+refused. Floci is a free AWS emulator running in Docker on the laptop (same S3 API, not Amazon's servers). For real AWS
+we only change the endpoint and credentials. (`test_file_storage.py`)
+
+## 18. How do you find out who leaked a paper? Is it proof?
+Each member's copy of a channel text carries invisible zero-width characters that encode a tag only workspace members
+can compute; images open with the viewer's name stamped on them. "Check a leaked text" names whose copy it was. It is
+evidence, not proof: every member holds the key that makes marks, and retyping removes them. (`test_leak_trace.py`)
+
+## 19. You say the server can't read messages. What can it still learn?
+Metadata. We reduced it: texts are padded to 256-byte blocks and files to 64 KB, times are stored rounded to the hour,
+and the server keeps no access log with IPs. It still sees who talks to whom, who is in which channel, the rough time,
+the size bucket, and the IP address while handling a request. Timer messages keep an exact delete time. (`test_metadata.py`)
+
+## 20. Why didn't you build sealed sender?
+It hides the sender from the server, but it needs a send route without a login, which breaks our rule that the sender
+always comes from the session. And the server would still see the logged-in browser, the IP and the time, so it would
+hide little. We skipped it on purpose and list it as future work.
+
+## 21. Does installing the app (PWA) store anything on the phone? Is it safer?
+It isn't safer, just more convenient. The service worker only shows an offline page; it never caches code, API answers
+or keys. So users still trust the code our server sends, and a security fix reaches them on the next load. Keys stay in
+the same encrypted vault as before. (`frontend/web/sw.js`)

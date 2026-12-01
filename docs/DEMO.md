@@ -1,6 +1,7 @@
-# Demo Script (about 6 minutes)
+# Demo Script (about 6 minutes, or 7.5 with the workspace part)
 
 The story: **v1 falls to each attack, v2 holds, and CipherBridge brings the same protection into Telegram.**
+Part 4b (Campus Secure Workspace, about 90 s) is optional: skip it if time is short.
 
 ## Before the presentation (15 minutes before)
 
@@ -19,8 +20,13 @@ The story: **v1 falls to each attack, v2 holds, and CipherBridge brings the same
    - Browser 2 (or a private window): http://127.0.0.1:8000/v2/ signed in as a second account, for example **harshit_khetan**
    - Phone: Telegram → your bot → **Open CipherBridge**, PIN entered, chat with **ishan** open
    - WhatsApp Web on the laptop (to receive the sealed text)
-5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 10/10 PASS.
+5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 15/15 PASS.
 6. Have [RESULTS.md](RESULTS.md) printed or open as a backup.
+7. **For part 4b (workspace):**
+   - If you show Floci: start Docker Desktop, run `docker start floci`, and check `secrets\.env` has the six S3 lines
+     (README, "Optional: keep files in S3") **before** step 2, because the server connects to the bucket when it starts.
+   - Three separate Chrome profiles (not private windows) at `/v2/`, signed in as **examcell**, **bob** and **mallory**.
+   - An image of a (fake) question paper saved on the laptop, for example `question_paper.png`.
 
 ## The demo
 
@@ -50,15 +56,37 @@ The story: **v1 falls to each attack, v2 holds, and CipherBridge brings the same
    depending on where the change lands). "Nobody can change a sealed message without us noticing."
 6. One line: "The bot never sees the message. It has no keys; the phone locks the message before Telegram gets it."
 
-### 5. All ten attacks (1 min) — terminal
+### 4b. Campus Secure Workspace (90 s, optional) — three Chrome profiles
+"After the first review we asked who would really use this. Answer: an exam cell sharing question papers."
+1. **examcell:** next to **Workspaces** click **New** ("Exam cell"), open it, **Invite**, copy the code. "The part after
+   the dot is a fingerprint of my key, so a new member's app can check it's really me, not the server."
+2. **bob** and **mallory:** **Join** with the code. **examcell:** **Approve** both, then **New channel** ("Papers") with both.
+3. **examcell:** attach `question_paper.png` with the paperclip and send. **bob:** open it: his name is stamped across
+   it. "If this photo leaks, it says whose copy it was."
+4. **examcell:** **Remove** mallory. Post one more message. "Mallory's app gets nothing, and the server answers 404."
+5. Show storage: "The server holds only gibberish." Local disk (PowerShell):
+   ```powershell
+   Get-ChildItem backend\data\blobs | Sort-Object LastWriteTime | Select-Object -Last 1 | Format-Hex | Select-Object -First 4
+   ```
+   Or the Floci bucket (prints the 3 newest objects: name, size, first bytes; `test` is Floci's dummy login):
+   ```powershell
+   python -c "import boto3; s3=boto3.client('s3',endpoint_url='http://localhost:4566',region_name='us-east-1',aws_access_key_id='test',aws_secret_access_key='test'); objs=sorted(s3.list_objects_v2(Bucket='secure-messenger-files').get('Contents',[]),key=lambda o:o['LastModified'])[-3:]; [print(o['Key'], o['Size'], s3.get_object(Bucket='secure-messenger-files',Key=o['Key'])['Body'].read()[:40]) for o in objs]"
+   ```
+   "A file from the app is a multiple of 64 KB plus 40 bytes (24-byte nonce + 16-byte tag), so the size shows only a
+   rough bucket." (Attack 11 also uploads small encrypted test files; they look the same.)
+6. Then part 5: the suite shows the five workspace rows (11–15) next to the first ten.
+
+### 5. All fifteen attacks (1 min) — terminal
 Run `python attacks\run_all_attacks.py`, or show the result you ran before. Point at two rows:
 - **MITM swaps keys:** v1 "succeeds silently", v2 "key change detected".
 - **Reuse old/stolen session:** v1 "no session needed", v2 "old/stolen token refused".
+- (If you showed 4b) **Server adds fake member:** v1 "fake member reads it", v2 "fake member refused".
 
 "Each row runs a real attack against both versions. A test only passes if v1 breaks *and* v2 holds."
 
 ### 6. Limits and next steps (30 s)
-- "Not forward secrecy yet: that needs a Double Ratchet."
+- "Per-message keys, but no Double Ratchet yet: a stolen key today could open saved old messages."
+- (If you showed 4b) "A removed member keeps the old workspace key; changing it on removal is next."
 - "Telegram still sees who talks to whom, just not what."
 - "Next: deploy it publicly, a one-tap Open button in Telegram, and a keyboard that seals in any app."
 
@@ -73,3 +101,5 @@ Run `python attacks\run_all_attacks.py`, or show the result you ran before. Poin
 | Black screen / endless loading in Telegram | You tapped an old button with a dead tunnel address. Send `/start` to the bot and use the new button (or the menu button). |
 | Mini App asks to create a new PIN | The tunnel address changed, and the phone keeps the keys per address. Create a PIN (new keys), then in the web app accept the key change for your Telegram account and compare safety numbers again. To avoid it: don't restart `run_demo.py` between the rehearsal and the presentation. |
 | Phone layout looks old | Close Telegram fully and reopen it (it keeps an old copy). |
+| Server won't start, error mentions `localhost:4566` | `FILE_STORAGE=s3` is set but Floci isn't running. Start Docker Desktop, run `docker start floci`, start the server again. Or remove the six S3 lines from `secrets\.env` to use the local disk. |
+| Joined member sees "Waiting for … to approve you" | The admin hasn't approved yet: as examcell, open the workspace and press **Approve**. |

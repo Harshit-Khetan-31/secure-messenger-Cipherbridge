@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state
-- Branch: `upgrades`
+- Branch: `workspace` (step 11), to be merged into `upgrades`
 - Step 3 (A) done: Argon2id accounts, hashed session tokens, `require_user`, ownership checks, rate limits, dump behind `LAB_MODE=1`,
   v1 on `/api/v1` (can't touch v2 accounts).
 - Step 4 (B) done together with a full frontend redesign:
@@ -23,6 +23,8 @@
   sensitive reveal/burn, key change blocks sending, accept and deliver again. No console errors.
 
 ## Last checkpoint
+- 2026-12-01 · `workspace` → `upgrades` · docs: step 11 docs + storage starts without Floci + attack 11 real ciphertext. Suite 15/15 PASS, 3 browser tests pass.
+- 2026-12-01 · `workspace` · feat: installable app (manifest, offline-only service worker). Suite 15/15 PASS.
 - 2026-11-29 · `workspace` · feat: 11.4 metadata pack (padding, rough times, no access log) + attack 15 + image stamp fix. Suite 15/15 PASS.
 - 2026-11-29 · `workspace` · 11.3 ticked: Floci verified (FILE_STORAGE=s3). Suite 14/14 PASS; bucket `secure-messenger-files` holds 3 ciphertext objects.
 - 2026-11-27 · `upgrades` · docs: report, demo script, viva answers; launcher. Suite 10/10 PASS (also from a clean clone).
@@ -59,8 +61,8 @@ Current sub-step: 11.1 contract + backend. Plan and reasons: `plan/IDEAS.md`, DE
 - 11.3 done (Floci run verified 2026-11-29: suite 14/14 PASS with FILE_STORAGE=s3, 3 ciphertext objects in the bucket): encrypted files in channels (paperclip; XChaCha20-Poly1305 per file, only ciphertext uploaded, key +
   BLAKE2b hash inside each member's envelope); images open on a canvas with the viewer's name stamped across them; other
   files download as plain bytes (no watermark); every channel text gets an invisible per-member mark, and "Check a leaked text"
-  names whose copy it was. `storage.py` has an S3 backend for Floci/AWS (boto3 pinned); Docker isn't installed yet, so it
-  is untested against Floci. Attacks 13 (stored files) and 14 (leak trace). Tests now wait out the sign-up rate limit
+  names whose copy it was. `storage.py` has an S3 backend for Floci/AWS (boto3 pinned); tested against Floci on
+  2026-11-29. Attacks 13 (stored files) and 14 (leak trace). Tests now wait out the sign-up rate limit
   (30/min) instead of failing. Suite 14/14 PASS; browser test incl. image, download and leak check passes; old 1:1 test passes.
   Review fixes: a received text must carry exactly one mark and it must be the receiver's own (stops framing); leak check
   says "evidence, not proof" and also knows past members; marks use their own subkey; only exact mark sequences are
@@ -82,7 +84,13 @@ Current sub-step: 11.1 contract + backend. Plan and reasons: `plan/IDEAS.md`, DE
   server would still see the logged-in browser, IP and time. Goes under future work in the report.
 - 11.6 part 1 done 2026-12-01: installable app at /v2/ (manifest, icons, service worker that only serves an offline page
   and never caches code/API/keys; Mini App excluded). New browser test `e2e_pwa.py` (6 steps) passes; 1:1 and workspace
-  tests pass (1:1 had one timing failure in 5 runs, not reproduced); suite 15/15 PASS. Next: docs, regression, merge.
+  tests pass (1:1 had one timing failure in 5 runs, not reproduced); suite 15/15 PASS.
+- 11.6 done 2026-12-01 (step 11 complete): docs updated by docs-writer (README features/architecture/Floci/install/15-row
+  results/limits; THREAT_MODEL workspace STRIDE + limits 10-15; REPORT section 7; DEMO part 4b; VIVA Q14-21; PROTOCOL
+  "Workspaces and channels"; no "forward secrecy" left outside the banned-words list). Fixes: server starts even if
+  Floci/S3 is down (bucket checked on first file use); attack 11 uploads real ciphertext instead of dummy bytes.
+  Full regression on a clean DB with Floci: suite 15/15 PASS, all 3 browser tests pass, /tg/ loads. Merged into `upgrades`.
+  Open (not checked in code): receivers carry but don't check `header.group.rv` (list version a message was sent with).
 
 Presentation on 2026-11-28: `python scripts\run_demo.py`, then follow `docs/DEMO.md`. User still to do: one rehearsal,
 a screen recording as backup, print `docs/RESULTS.md`. After the presentation: step 9 (public deployment).
@@ -107,11 +115,9 @@ a screen recording as backup, print `docs/RESULTS.md`. After the presentation: s
 - Public deployment (TASKS step 9): an always-on host (Render/Railway/Fly), not Vercel; v1 and lab endpoints off.
 
 ## Handoff
-2026-11-29 (end of day), branch `workspace`, last commit = channel counter fix. Docker Desktop is installed (not yet set up).
-Next session, in order:
-1. Done 2026-11-29: Floci container `floci` runs (start again with `docker start floci`); S3 lines are in `secrets\.env`.
-   Docker CLI is not on PATH yet in old terminals: open a new one, or use
-   `C:\Users\harsh\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`.
-2. Step 11.4 metadata pack (encrypted names are done; padding, rough times, no IP logs, attack 15).
-3. 11.5 sealed sender (stretch), 11.6 PWA + docs + regression + merge into `upgrades`.
+2026-12-01, step 11 finished and merged into `upgrades` (work continues on `upgrades`). Nothing pushed.
+- Floci: `docker start floci` before the server (start Docker Desktop first). If Floci is down the server still starts,
+  only file upload/download fail.
+- Next: step 8 leftovers (screen recording, print RESULTS.md, a rehearsal with DEMO part 4b), then step 9 (public
+  deployment) and step 10 (email + reset). Push only when the user asks.
 Tip for testing: use separate Chrome profiles or browsers, not private windows (they delete keys when closed).

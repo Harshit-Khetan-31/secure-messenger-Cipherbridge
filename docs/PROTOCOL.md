@@ -40,7 +40,7 @@ The cryptographic design uses standardized, proven algorithms provided by **libs
 
 ## 3. Per-Message Keys
 
-Each message gets its own key, derived from the shared secret and the message counter. This is **not** forward secrecy: anyone who steals $K_{shared}$ (or a private key) can derive every message key of that conversation. A Double Ratchet would fix this (future work).
+Each message gets its own key, derived from the shared secret and the message counter. These are per-message keys with **no Double Ratchet yet**: anyone who steals $K_{shared}$ (or a private key) can derive every message key of that conversation. A Double Ratchet would fix this (future work).
 
 For every outgoing message $i \in \{1, 2, 3, \dots\}$:
 1. Sender increments their sequence counter: $C \leftarrow C + 1$.
@@ -118,6 +118,86 @@ When `is_sensitive == true`:
   server deletes it on time, which also gives away its send time (delete time minus the timer).
 - **No access log:** `backend/app/main.py` turns off uvicorn's access log (IP, time and URL of every request).
 - **Limit:** only the exact size is hidden, not the size bucket. Attack 15 (`attacks/test_metadata.py`) checks all four.
+
+## Workspaces and channels (step 11)
+Code: `frontend/shared/crypto.js` (helpers) and `frontend/web/js/workspace.js` (the flow). Endpoints: `contracts/API.md`,
+section "Workspaces and channels". Tests: attacks 11–14.
+
+**Signed member list ("roster").** The admin's app builds a JSON text, signs it with `Crypto.signText` (Ed25519
+detached signature over the UTF-8 text, admin identity key) and uploads `{version, roster, signature}` with
+`PUT /api/ws/{id}/roster` or `PUT /api/channels/{id}/roster` (`putRoster` in `workspace.js`):
+```
+{ "type": "sm2-roster", "scope": "ws" | "ch", "id": <workspace or channel id>, "version": <int, starts at 1>,
+  "admin": <username>, "adminIdentity": <admin Ed25519 public key, base64>,
+  "members": [ { "u": <username>, "id": <Ed25519 public key>, "x": <X25519 public key> }, ... ],
+  "issued": <ms time>,
+  workspace lists also: "nameEnc": <encrypted workspace name>, "keys": { <username>: <sealed workspace key> }
+  channel lists also:   "ws": <workspace id>, "nameEnc": <encrypted channel name> }
+```
+Every change (approve, remove, channel members) uploads a new list with `version + 1`. For a channel the body also
+carries a plain `members` list: the server uses only that to decide who may read and post, and keeps the signed text
+as opaque data. Each app then checks:
+- `Crypto.verifyRoster(text, signature, trustedAdminKey, scope, id)`: the signature is valid for the admin key *this
+  device pinned* (not the one the server names); `type`, `scope` and `id` match the place it was fetched for;
+  `adminIdentity` equals the pinned key; `version` is a whole number ≥ 1; each member has `u`, `id`, `x`, no duplicates.
+- `checkVersion` in `workspace.js` remembers, in the encrypted vault, the highest version seen and a fingerprint of
+  that text (`Crypto.hashText`, BLAKE2b). A lower version is refused (`ROSTER_ROLLBACK`); the same version with a
+  different text is refused (`ROSTER_FORKED`).
+- `nameEnc` in the list must equal the server's `name_enc` (`NAME_SWAPPED`), and a channel list's `ws` must be its workspace.
+- Before encrypting for (or accepting from) a member, the keys the server returns for that user must equal `id` and
+  `x` in the signed list, and the contact must not be in "key changed" state. Otherwise that member is skipped.
+
+**Invite code and admin-key pinning.** The server returns a random `code` (stored as a SHA-256 hash). The admin's app
+shows `code.tag`, where `tag = Crypto.keyTag(adminIdentity)` = the first 16 base64url characters (96 bits) of
+BLAKE2b-256 of the admin's identity key. The joining app sends only `code` to `/api/ws/join` and keeps `tag`.
+`trustedAdminKey` accepts the admin's key only if `Crypto.keyTag(key)` equals that tag, or the user has verified the
+admin's safety number. The pair (admin name, admin key) is then pinned; if the server later names a different admin
+or key, the workspace is blocked (`ADMIN_SWAPPED`).
+
+**Workspace key and encrypted names.** At creation the admin's app makes a 32-byte random key (`Crypto.randomKey`).
+It is handed out *inside the signed workspace list*: `keys[u] = Crypto.sealToKey(member.x, wsKey)`, a libsodium sealed
+box (`crypto_box_seal`) to the member's X25519 key. A member opens their entry with `Crypto.openSealed` once the list
+verifies. Names are encrypted with `Crypto.sealText(wsKey, name, context)`: XChaCha20-Poly1305, random 24-byte nonce,
+output `base64(nonce || ciphertext)`, with associated data `"ws-name"` for workspace names and `"ch-name"` for channel
+names, so a name can't be moved to the other kind. `Crypto.openText` reverses it.
+
+**Channel messages (fan-out).** `fanOut` encrypts one envelope per member of the verified channel list (not for
+yourself), using the same pairwise shared secret as 1:1 chats but `Crypto.deriveGroupMessageKey(shared, counter)`
+(`crypto_kdf_derive_from_key` with context `"GrpKey__"` instead of `"MsgKey__"`). The envelope is the normal v2
+envelope (`Crypto.encryptEnvelope`: ChaCha20-Poly1305 with the header as associated data, Ed25519 signature over
+header and ciphertext). Header:
+```
+{ "version": 2, "sender", "recipient", "counter", "timestamp",
+  "group": { "ws": <workspace id>, "ch": <channel id>, "rv": <channel list version> }, "pad": 256 }
+```
+- **Counters:** one outgoing counter per recipient (`gout`) and one last-seen counter per sender (`gseen`), separate
+  from 1:1 counters. A new counter is `max(last + 1, current time in seconds)`, so it keeps rising even if the browser
+  lost its saved counters. The counters are saved before anything is sent. The receiver drops any counter ≤ `gseen`.
+- **Body** (the encrypted plaintext, JSON): `{"t": "text", "text": <text with leak mark>}` or
+  `{"t": "file", "id", "name", "size", "mime", "key", "hash"}`.
+- All envelopes go in one `POST /api/channels/{id}/messages` as `items: [{recipient, payload}]`. The server stores
+  them without the sender and with the time rounded down to the hour.
+- **Receiving** (`handleIncoming`): the envelope is dropped if `group.ws`/`group.ch` don't match the channel it arrived
+  in, if `recipient` isn't me, if the sender isn't in the signed channel list, if the sender's keys don't match that
+  list, if the counter was already used, or if the signature or tag fails. The signature is checked against the key
+  in the admin-signed list.
+
+**Files.** `Crypto.encryptFile(bytes)` pads the file to a multiple of 64 KB (`sodium.pad`), encrypts it with
+XChaCha20-Poly1305 under a fresh random key and a random 24-byte nonce, associated data `"sm2-file-v2"`, and returns
+`blob = nonce || ciphertext` (size = padded size + 40 bytes) plus `hash = BLAKE2b-256(blob)`. Only `blob` is uploaded
+(`POST /api/files`, stored on disk or in S3). The file `key` and `hash` travel only in the encrypted body above, once per
+member. `Crypto.decryptFile` first compares the hash (`FILE_SWAPPED`), then tries `"sm2-file-v2"` and unpads; files from
+before step 11.4 (`"sm2-file-v1"`, no padding) still open. A failed tag gives `FILE_TAMPERED`. Images are drawn on a
+canvas with the viewer's name stamped across them; other files are saved as the plain bytes.
+
+**Leak marks.** For each recipient `u`, the sender's app computes
+`wmKey = BLAKE2b-256(message "sm2-watermark-key", key = wsKey)` and
+`tag = BLAKE2b-32bit(message "wm|<channel id>|<u>", key = wmKey)` (`Crypto.watermarkTag`), then
+`Crypto.addWatermark` inserts, after the first character of the text, U+2060 + 32 characters (U+200B for 0, U+200C for 1,
+highest bit first) + U+2060. The receiver accepts a text only if it carries exactly one mark and that mark is its own
+tag (otherwise someone could frame another member). **Check a leaked text** (`traceLeak`) reads the single mark
+(`Crypto.readWatermark`) and compares it with the tag of every current member, contact and past sender of the channel.
+Every member holds `wsKey`, so a match is evidence, not proof. `Crypto.stripWatermark` removes only exact mark sequences.
 
 ## Keys stored on the device (v2 web client)
 

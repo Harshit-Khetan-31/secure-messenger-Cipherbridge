@@ -2,6 +2,17 @@
 
 What the AI did, which files it touched, and what was verified. Newest first.
 
+## 2026-12-01: step 11.6 installable app, docs, regression, merge (Claude Code)
+- Installable app: `frontend/web/manifest.webmanifest`, `sw.js` (offline page only; never caches code/API/keys),
+  `offline.html`, icons (PNG rendered from `icons/icon.svg` with Playwright), manifest link in `index.html`, registration
+  in `web/js/app.js`, `build_miniapp.py` strips the manifest lines. New `scripts/browser-tests/e2e_pwa.py`.
+- docs-writer agent: README, THREAT_MODEL, REPORT §7, DEMO 4b, VIVA Q14-21, PROTOCOL workspace section, "forward secrecy"
+  wording removed. Claude: PROJECT-CONTEXT wording, README Python version, PROGRESS stale lines.
+- Fixes: `storage.py` S3 bucket checked lazily (server starts with Floci down); attack 11 uploads real ciphertext.
+- Verified: clean-DB regression with Floci: suite 15/15 PASS; e2e_one_to_one, e2e_workspace, e2e_pwa pass, no console
+  errors; /tg/ 200; server starts with an unreachable S3 endpoint. 11.5 skipped with the user's agreement.
+- Human: user agreed to the plan; install-as-app not yet tried by hand.
+
 ## 2026-11-29: step 11.4 metadata pack (Claude Code)
 - crypto.js: text padding (`pad` in the signed header, libsodium pad/unpad, 256 B), file padding (64 KB, AD "sm2-file-v2",
   v1 files still open). chat.js/workspace.js set `pad`. database.py/routes.py: v2 1:1 times rounded to the hour.

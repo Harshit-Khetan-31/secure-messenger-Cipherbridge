@@ -18,11 +18,17 @@ What the server stores for v2: usernames, Argon2id password hashes, SHA-256 hash
 message envelopes (ciphertext plus a readable header: sender, recipient, counter, time, sensitive flags). Never
 plaintext, never a private key.
 
+For workspaces (step 11) it also stores: encrypted workspace and channel names, admin-signed member lists (as opaque
+text), who is in which workspace and channel, channel messages without a sender, and encrypted files (on local disk
+or in an S3 bucket: Floci locally, real AWS later).
+
 ## 2. Assets
 - Message content (normal and sensitive).
 - Each user's private keys (Ed25519 identity, X25519 exchange).
 - Accounts: passwords and session tokens.
 - The link between a Telegram account and its CipherBridge account.
+- Workspace content: channel messages, shared files (for example exam papers), workspace and channel names.
+- Who is allowed in a channel: the admin-signed member list, and the admin's identity key that members trust.
 
 ## 3. Adversaries and defenses
 
@@ -39,6 +45,23 @@ plaintext, never a private key.
 | 9 | **Telegram (or anyone inside Telegram)** | Read and change every normal chat and bot chat. | CipherBridge seals the message on the phone before it reaches Telegram (`🔒SM2` text): Telegram only stores ciphertext; tag and signature catch changes; a copy opened before is refused. | `test_telegram_view.py` |
 | 10 | **Forged Telegram login** | Send made-up, copied or edited `initData` to sign in as another Telegram user. | The server checks Telegram's HMAC-SHA256 over all fields (key derived from the bot token), compares in constant time, refuses data older than 1 hour; `tg_` names can't be registered or used with a password. | `test_telegram_auth.py` |
 | 11 | **Stolen or unlocked device** | Open the browser storage. | Private keys, contacts and history are sealed with XChaCha20-Poly1305 under a key from Argon2id of the password (Mini App: of the PIN). Sensitive messages can also require the password again before opening. | Manual check (see `docs/PROTOCOL.md`) |
+| 12 | **Removed member or outsider** | Keep reading a channel after removal, download its files, post, or rejoin with an old code. | Server: same 404 for "not a member" and "doesn't exist"; removal deletes messages waiting for them, bans them and cancels open invite codes. Apps encrypt only for members in the current signed list. | `test_channel_removed_member.py` |
+| 13 | **Hacked server adds a member** | Edit the member list, replace it with a self-signed one, swap a member's keys, serve an older list (rollback), or name a fake admin to a new member. | Lists are signed with the admin's Ed25519 key and checked with `Crypto.verifyRoster`; older versions and different lists with the same version are refused; each member's keys must match the signed list; a new member pins the admin's key from the tag in the invite code (`code.tag`). | `test_roster_forgery.py` |
+| 14 | **File storage thief** (disk or S3 bucket) | Read a stored file, change a byte, or swap one file for another. | Files are encrypted on the device (XChaCha20-Poly1305, own random key per file); the key and a BLAKE2b hash of the stored blob travel inside each member's encrypted message, so a changed or swapped blob is refused. | `test_file_storage.py` |
+| 15 | **Leaking member** | Forward a channel text or paper outside, hoping every copy looks the same. | Each member's text carries an invisible mark (a tag keyed with the workspace key, so the server can't forge or strip it); images open with the viewer's name stamped across them. "Check a leaked text" names whose copy it was: evidence, not proof. | `test_leak_trace.py` |
+| 16 | **Server studying metadata** | Learn message lengths, file sizes, exact send times and visitors' IPs. | Texts padded to 256-byte blocks, files to 64 KB (padding flag in the signed header); v2 times rounded down to the hour; no access log with IPs. | `test_metadata.py` |
+
+### STRIDE view of the workspace (step 11)
+| STRIDE | Threat | Defense | Left open |
+| :--- | :--- | :--- | :--- |
+| **S**poofing | The server tells a new member that its own account is the admin. | Invite code carries a tag of the real admin's key; the app checks it before trusting any signature (attack 12). | Someone who gets the full invite code from a wrong source trusts the wrong admin. |
+| **T**ampering | The server adds a member, rolls back a list, or swaps a stored file. | Signed, versioned lists; BLAKE2b hash + Poly1305 tag on files (attacks 12, 13). | The server can freeze or withhold a list (it can't change one). |
+| **R**epudiation | A member leaks a paper and denies it. | Per-member invisible text marks and image name stamps (attack 14). | Evidence, not proof: every member holds the mark key; retyping, stripping invisible characters or retouching a photo removes the trace. |
+| **I**nformation disclosure | The server, a storage thief or a removed member reads content. | End-to-end encryption per member; files stored as ciphertext; removed members locked out (attacks 11, 13). | Metadata (limit 4); the workspace key isn't changed on removal (limit 10). |
+| **D**enial of service | Spam a channel or fill the storage. | Caps: 1 MB per send, 10 MB per file, 200 MB per channel, 1000 unread per person, rate limits (429). | A hacked server can always drop messages. |
+| **E**levation of privilege | A member acts as admin (approve, remove, change lists). | Admin-only routes check the session user; apps accept only lists signed by the pinned admin key (attacks 11, 12). | One admin per workspace; losing the admin's device means losing control of the lists. |
+
+In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
 
 ## 4. Cryptography used (all from libsodium, never hand-made)
 - **Identity and signatures:** Ed25519 (`crypto_sign`).
@@ -46,11 +69,14 @@ plaintext, never a private key.
 - **Per-message keys:** `crypto_kdf_derive_from_key` (BLAKE2b) from the shared secret and the message counter.
 - **Message encryption:** ChaCha20-Poly1305 IETF, random 12-byte nonce, header as associated data.
 - **On-device storage:** Argon2id (`crypto_pwhash`) + XChaCha20-Poly1305.
+- **Workspaces:** Ed25519-signed member lists; workspace key handed over with `crypto_box_seal`; names and files with
+  XChaCha20-Poly1305 (own random key per file); BLAKE2b file hash and keyed BLAKE2b leak marks; `sodium.pad` padding.
 - **Server side:** Argon2id password hashes (PyNaCl), session tokens from `secrets.token_urlsafe(32)` stored as SHA-256,
   Telegram `initData` checked with HMAC-SHA256 and `hmac.compare_digest`.
 
 ## 5. Known limits (honest boundary)
-1. **Not forward secrecy.** Message keys come from one long-term shared secret per contact. Someone who saved the
+1. **Per-message keys (no Double Ratchet yet).** Message keys come from one long-term shared secret per contact, so
+   stealing that secret exposes the whole conversation. Someone who saved the
    ciphertext *and* later steals a private key can read those messages. A Double Ratchet would fix this (future work).
    The expiry defense relies on the server really deleting the envelope.
 2. **Trusting the served code.** The web app and the Mini App are JavaScript sent by our server. A compromised
@@ -73,3 +99,19 @@ plaintext, never a private key.
 8. **XSS check is a code scan**, not a run in a real browser. It proves there is no HTML sink in our code today; a
    Content-Security-Policy header would be a second line of defense (future work).
 9. **Keys live in one browser.** Signing in on another browser creates new keys, and contacts see "key changed".
+10. **The workspace key isn't changed when a member is removed.** They keep that key and the names they already saw.
+    They get no new messages (the server locks them out and apps stop encrypting for them). Changing the key would
+    need every name re-encrypted, which needs a rename route (future work).
+11. **The server can freeze or withhold.** It can't forge a member list, but it can keep serving the last valid one,
+    hold back a newer one, or drop messages. It also sees who is in which workspace and channel.
+12. **Same key in both directions.** For a pair of users, 1:1 and channel message keys are derived the same way in
+    both directions. Random nonces keep this safe; separate keys per direction are future work.
+13. **Leak tracing is evidence, not proof.** Every member holds the key that makes the invisible marks, retyping or a
+    "remove invisible characters" tool removes them, and only images get a visible name stamp (other files download as
+    plain bytes with no mark). A photo of the screen can be cropped or retouched.
+14. **Installed app (PWA).** Installing `/v2/` doesn't change limit 2: the service worker only shows an offline page
+    and never caches code, API answers or keys, so every start loads the code our server sends. That also means a fix
+    reaches users on their next load.
+15. **No sealed sender.** For 1:1 messages the server knows the sender (it takes it from the session). Channel messages
+    are stored without a sender, but the server sees who was logged in when the upload arrived. A sealed-sender route
+    was skipped on purpose: it needs a send route without a login, and the server would still see the browser, IP and time.

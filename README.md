@@ -4,6 +4,48 @@ A cybersecurity skill lab and proof-of-concept secure messenger demonstrating en
 
 The system compares a **deliberately insecure baseline (Client v1)** against a **hardened cryptographic client (Client v2)** and provides automated Python attack scripts proving how each holds up under active adversarial attacks.
 
+Step 11 adds a **Campus Secure Workspace**: an end-to-end encrypted team chat (think "Slack for an exam cell") with
+channels, encrypted files and leak tracing, where the server stores only ciphertext.
+
+---
+
+## ✨ Features
+- **1:1 chats (v2):** end-to-end encrypted in the browser, signed keys, safety numbers, a blocking key-change warning,
+  sensitive messages with a timer and view-once, and a DLP check that spots card numbers and API keys.
+- **Workspaces and channels:** an admin creates a workspace, shares an invite code (`code.tag`, where the tag is a hash
+  of the admin's key) and approves each person who joins. Member lists are signed by the admin (Ed25519), and apps
+  refuse an older or changed list. Workspace and channel names are encrypted. A channel message is encrypted
+  separately for each member with the existing pairwise keys, so the server can't add itself as a reader.
+  A removed member is locked out (attacks 11 and 12).
+- **Encrypted files in channels:** each file is encrypted on the device (XChaCha20-Poly1305, its own random key), and
+  only ciphertext is stored: on local disk, or in an S3 bucket (Floci on the laptop, real AWS later). The key and a
+  BLAKE2b hash of the stored file travel inside each member's encrypted message (attack 13).
+- **Leak tracing:** images open with the viewer's name stamped across them (click to zoom). Every channel text carries
+  an invisible per-member mark, and **Check a leaked text** says whose copy it was. This is evidence, not proof (attack 14).
+- **Less metadata:** texts are padded to 256-byte blocks and files to 64 KB blocks, v2 message times are stored rounded
+  down to the hour, and the server keeps no access log with IP addresses (attack 15).
+- **Installable app:** `/v2/` can be installed like an app (Chrome/Edge, or "Add to home screen" on a phone). Its
+  service worker only shows an offline page and never stores code, API answers or keys.
+- **CipherBridge (Telegram):** the same v2 client as a Telegram Mini App, plus `🔒SM2:` sealed texts for any chat.
+- **Attack lab:** 15 attacks run against v1 and v2; latest run 15/15 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
+
+## 🧭 Architecture
+```mermaid
+flowchart LR
+    subgraph Devices["User devices: private keys never leave here"]
+        V2["v2 web app or installed app (/v2/)"]
+        TG["CipherBridge Mini App (/tg/)"]
+        V1["v1 insecure client (/v1/)"]
+    end
+    V2 -- "ciphertext + session token" --> API["FastAPI server (backend/app)"]
+    TG -- "ciphertext + session token" --> API
+    V1 -- "plaintext, no login (attack target)" --> API
+    API --> DB[("SQLite: password and token hashes, public keys, ciphertext, signed member lists")]
+    API --> FS[("File storage: local disk or S3 (Floci / AWS), ciphertext only")]
+    TG -- "🔒SM2 text only" --> TGS["Telegram servers and bot"]
+    ATK["attacks/run_all_attacks.py"] -. "same attacks on v1 and v2" .-> API
+```
+
 ---
 
 ## 📑 Table of Contents
@@ -34,7 +76,7 @@ Most modern messaging applications protect data in transit (via TLS) and end-to-
 ---
 
 ## 🥋 Threat Model & Security Design
-The full table (11 adversaries, each linked to the test that checks it) is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+The full table (16 adversaries, each linked to the test that checks it) is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 | Adversary | What they try | Defense in v2 |
 | :--- | :--- | :--- |
@@ -44,6 +86,8 @@ The full table (11 adversaries, each linked to the test that checks it) is in [d
 | **Script injection (XSS)** | HTML/JS in a name or message | Strict username rule; all text drawn with `textContent` |
 | **Telegram** | Read or change chats; forge a Telegram login | 🔒SM2 sealed text (only ciphertext reaches Telegram); `initData` HMAC check with 1-hour limit |
 | **Stolen device** | Open browser storage | Keys and history sealed with Argon2id + XChaCha20-Poly1305 under the password (Mini App: PIN) |
+| **Hacked server in a workspace** | Add itself to a channel, roll back a member list, swap a stored file | Admin-signed member lists with version checks; invite code pins the admin's key; files checked by a BLAKE2b hash and Poly1305 tag |
+| **Removed or leaking member** | Keep reading after removal; forward a paper | Server lockout and ban; nothing new is encrypted for them; per-member marks and name stamps point to whose copy leaked |
 
 ---
 
@@ -53,15 +97,16 @@ Detailed cryptographic formulas and packet diagrams are in [docs/PROTOCOL.md](do
 All cryptographic primitives are provided client-side by **libsodium** (`libsodium-wrappers-sumo` bundled locally in `frontend/shared/vendor/libsodium.js` without any external CDN dependencies):
 - **Identity & Signatures**: `Ed25519` (`crypto_sign`)
 - **Key Exchange**: `X25519` Diffie-Hellman (`crypto_scalarmult`)
-- **Per-Message Keys** (not forward secrecy: all keys come from one shared secret): `BLAKE2b`-based KDF (`crypto_kdf_derive_from_key`)
+- **Per-Message Keys** (no Double Ratchet yet: all keys come from one shared secret, so stealing it exposes the whole conversation): `BLAKE2b`-based KDF (`crypto_kdf_derive_from_key`)
 - **Authenticated Encryption with Associated Data**: `ChaCha20-Poly1305 (IETF)` (`crypto_aead_chacha20poly1305_ietf`)
 - **Out-of-Band Fingerprint**: 24-digit formatted Safety Number derived via `crypto_generichash` over lexicographically sorted public keys
 - **Local Passphrase Protection**: `Argon2id` (`crypto_pwhash`) memory-hard key derivation
+- **Workspaces (step 11)**: member lists signed with `Ed25519`; the workspace key handed to each approved member with `crypto_box_seal`; names and files encrypted with `XChaCha20-Poly1305`; channel message keys from the pairwise secret with a separate KDF context (`GrpKey__`); padding with `sodium.pad` (ISO/IEC 7816-4)
 
 ---
 
 ## 🛠️ Fixed Tech Stack
-- **Backend**: Python 3.14 + FastAPI + SQLite (standard `sqlite3` module)
+- **Backend**: Python 3.10+ (tested with 3.13) + FastAPI + SQLite (standard `sqlite3` module)
 - **Clients**: Plain HTML5 + Vanilla ES6 JavaScript + CSS3 (no external frontend frameworks)
 - **Cryptography**: `libsodium.js` (bundled locally, strictly zero-knowledge server)
 - **Attack Automation**: Python 3 (`requests`, `pynacl`, `cryptography`)
@@ -79,16 +124,20 @@ secure_messenger/
 │   │   ├── routes.py           # v2 API (/api/...), Telegram (/api/tg/...), insecure v1 API (/api/v1/...)
 │   │   ├── auth.py             # Argon2id passwords, sessions, require_user, rate limits
 │   │   ├── telegram_auth.py    # Telegram Mini App initData check (HMAC-SHA256)
-│   │   └── database.py         # SQLite tables and queries (? parameters only)
+│   │   ├── database.py         # SQLite tables and queries (? parameters only)
+│   │   ├── workspace_routes.py # workspaces, invites, signed member lists, channels, encrypted files
+│   │   ├── workspace_db.py     # the workspace tables
+│   │   └── storage.py          # file storage: local disk (default) or S3 (Floci / AWS)
 │   ├── bot/bot.py              # CipherBridge Telegram bot
-│   └── data/                   # git-ignored; holds messenger.db
+│   └── data/                   # git-ignored; holds messenger.db and blobs/ (encrypted files)
 ├── frontend/
 │   ├── shared/                 # /shared/: crypto.js (libsodium wrapper), dlp.js, ui.css, vendor/libsodium.js
 │   ├── landing/                # / : home page
 │   ├── legacy-insecure/        # /v1/: deliberately insecure client (the attack target)
-│   ├── web/                    # /v2/: hardened client; js/ = app, chat, vault, api, dom, sm2
+│   ├── web/                    # /v2/: hardened client; js/ = app, chat, vault, api, dom, sm2, workspace;
+│   │                           #       manifest.webmanifest + sw.js + offline.html (installable app)
 │   └── telegram-miniapp/       # /tg/: the v2 client signed in through Telegram (index.html is generated)
-├── attacks/                    # 10 attack modules + run_all_attacks.py (see the table below)
+├── attacks/                    # 15 attack modules + run_all_attacks.py (see the table below)
 ├── docs/                       # THREAT_MODEL, PROTOCOL, RESULTS, REPORT, DEMO, VIVA
 ├── contracts/                  # API.md: the frontend/backend contract
 ├── scripts/                    # run_demo.py, demo_seed.py, build_miniapp.py, check.ps1 / check.sh
@@ -124,9 +173,41 @@ python scripts/run_demo.py --no-telegram
 ```
 
 ### 3. Run the attack suite (second terminal)
-```bash
-python attacks/run_all_attacks.py    # expect 10/10 PASS
+```powershell
+python attacks\run_all_attacks.py    # expect 15/15 PASS
 ```
+```bash
+python attacks/run_all_attacks.py    # expect 15/15 PASS
+```
+
+### 4. Optional: keep files in S3 (Floci, a local AWS emulator)
+Without this step, encrypted files go to `backend\data\blobs\`. Floci runs the AWS S3 API on your laptop in Docker
+(same API, free, offline, but not Amazon's servers). Needs Docker Desktop.
+```powershell
+docker run -d --name floci -p 4566:4566 floci/floci:latest    # later: docker start floci
+```
+Then open `secrets\.env` yourself (`notepad secrets\.env`) and add these six lines. `test` is a dummy value that
+Floci accepts; never put real AWS keys anywhere except this file.
+```text
+FILE_STORAGE=s3
+S3_ENDPOINT_URL=http://localhost:4566
+S3_BUCKET=secure-messenger-files
+AWS_REGION=us-east-1
+AWS_ACCESS_KEY_ID=test
+AWS_SECRET_ACCESS_KEY=test
+```
+Restart the server. The bucket is created on first start. Attack 13 then reads the bucket instead of the disk.
+For real AWS later: remove `S3_ENDPOINT_URL` and use real credentials (still only in `secrets\.env`).
+Remove the lines to go back to local disk. bash: the same `docker run` command; edit the file with any editor.
+
+### 5. Optional: install the app
+- **Chrome or Edge on the laptop:** open http://127.0.0.1:8000/v2/ and click the install icon at the right end of the
+  address bar (or the browser menu → install / "Apps").
+- **Phone:** open the `/v2/` page over HTTPS (for example the cloudflared address + `/v2/`), then browser menu →
+  **Add to home screen** / **Install app**. Browsers only allow installing from HTTPS or `localhost`.
+- What it does: the app opens in its own window. Its service worker only shows an "offline" page when there is no
+  network; it never stores the app's code, API answers or keys, so every start loads the current code from the
+  server (you still trust the code the server sends, and a fix reaches you on the next load). The Mini App is not installable.
 
 ---
 
@@ -148,6 +229,17 @@ Open your browser to:
 5. Turn on **Sensitive**, pick 30 s, **View once**, and optionally **Ask for password to open**. Bob sees a locked card,
    reveals it, and it burns when the timer ends.
 6. Typing something like `4111 1111 1111 1111` switches Sensitive on by itself (DLP).
+
+### Walkthrough: a workspace channel
+Use three browsers or Chrome profiles (private windows delete keys when closed): `examcell` (admin), `bob`, `mallory`.
+1. As `examcell`, next to **Workspaces** click **New** and name it. Open the workspace, click **Invite** and copy the
+   code (it has a dot in it).
+2. As `bob` and `mallory`, click **Join** and paste the code. As `examcell`, open the workspace and **Approve** each of them.
+3. As `examcell`, click **New channel** and pick the members. Post a text, and attach an image with the paperclip.
+4. As `bob`, open the image: it shows with `bob`'s name stamped across it (click to zoom).
+5. As `examcell`, **Remove** `mallory`. Nothing new is encrypted for her, and the server answers 404 to her channel requests.
+6. Copy a channel text from `bob`'s screen. In the channel, click the member chip at the top, then
+   **Check a leaked text** and paste it: it names `bob`'s copy (evidence, not proof).
 
 ---
 
@@ -194,27 +286,32 @@ Client v2 includes a pre-transmission Data Loss Prevention (DLP) engine in [fron
 The attack lab executes the identical attack vectors against both **Client v1** and **Client v2**.
 
 ### Run the Entire Attack Suite
+```powershell
+python attacks\run_all_attacks.py
+```
 ```bash
 python attacks/run_all_attacks.py
 ```
 
-### Verification Matrix Output
-```text
-----------------------------------------------------------------------------------------
-Attack                     | v1 Expected        | v1 Actual          | v2 Expected                  | v2 Actual                    | Status
-----------------------------------------------------------------------------------------
-MITM swaps keys            | succeeds silently  | succeeds silently  | key change detected          | key change detected          | ✅ PASS
-Replay captured message    | accepted twice     | accepted twice     | rejected                     | rejected                     | ✅ PASS
-Tamper with ciphertext     | altered text shown | altered text shown | auth tag fails               | auth tag fails               | ✅ PASS
-Dump server database       | plaintext readable | plaintext readable | only ciphertext              | only ciphertext              | ✅ PASS
-Open expired message       | still readable     | still readable     | key gone, undecryptable      | key gone, undecryptable      | ✅ PASS
-Unauthorized access        | all succeed        | all succeed        | blocked (401/403/404/429)    | blocked (401/403/404/429)    | ✅ PASS
-Forged Telegram login      | any name accepted  | any name accepted  | forged login rejected        | forged login rejected        | ✅ PASS
-Telegram reads the chat    | Telegram reads it  | Telegram reads it  | only ciphertext, tamper caught | only ciphertext, tamper caught | ✅ PASS
-Reuse old/stolen session   | no session needed  | no session needed  | old/stolen token refused     | old/stolen token refused     | ✅ PASS
-Script injection (XSS)     | script runs        | script runs        | shown as text                | shown as text                | ✅ PASS
-----------------------------------------------------------------------------------------
-```
+### Latest results (copied from [docs/RESULTS.md](docs/RESULTS.md), which the suite writes): 15/15 PASS
+| Attack | v1 Expected | v1 Actual | v2 Expected | v2 Actual | Result |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| MITM swaps keys | succeeds silently | succeeds silently | key change detected | key change detected | **✅ PASS** |
+| Replay captured message | accepted twice | accepted twice | rejected | rejected | **✅ PASS** |
+| Tamper with ciphertext | altered text shown | altered text shown | auth tag fails | auth tag fails | **✅ PASS** |
+| Dump server database | plaintext readable | plaintext readable | only ciphertext | only ciphertext | **✅ PASS** |
+| Open expired message | still readable | still readable | key gone, undecryptable | key gone, undecryptable | **✅ PASS** |
+| Unauthorized access | all succeed | all succeed | blocked (401/403/404/429) | blocked (401/403/404/429) | **✅ PASS** |
+| Forged Telegram login | any name accepted | any name accepted | forged login rejected | forged login rejected | **✅ PASS** |
+| Telegram reads the chat | Telegram reads it | Telegram reads it | only ciphertext, tamper caught | only ciphertext, tamper caught | **✅ PASS** |
+| Reuse old/stolen session | no session needed | no session needed | old/stolen token refused | old/stolen token refused | **✅ PASS** |
+| Script injection (XSS) | script runs | script runs | shown as text | shown as text | **✅ PASS** |
+| Removed member reads channel | outsider reads it | outsider reads it | locked out (404) | locked out (404) | **✅ PASS** |
+| Server adds fake member | fake member reads it | fake member reads it | fake member refused | fake member refused | **✅ PASS** |
+| Steal stored files | plaintext readable | plaintext readable | only ciphertext, tamper caught | only ciphertext, tamper caught | **✅ PASS** |
+| Trace a leaked copy | can't tell who leaked | can't tell who leaked | leaker identified | leaker identified | **✅ PASS** |
+| Server learns metadata | exact size and time | exact size and time | sizes padded, rough times | sizes padded, rough times | **✅ PASS** |
+
 Detailed technical explanations are preserved in [docs/RESULTS.md](docs/RESULTS.md).
 
 ### What each attack proves
@@ -230,27 +327,35 @@ Detailed technical explanations are preserved in [docs/RESULTS.md](docs/RESULTS.
 | 8 | Telegram reads the chat (`test_telegram_view.py`) | Telegram can read plain text | Telegram stores only ciphertext; changes and re-opens are caught |
 | 9 | Old/stolen session (`test_session_theft.py`) | no session needed at all | logged-out, expired, made-up and DB-stolen tokens all fail |
 | 10 | Script injection (`test_xss.py`) | an HTML name runs script (innerHTML) | HTML names refused; all text drawn as text (code scan) |
+| 11 | Removed member (`test_channel_removed_member.py`) | no channels; anyone reads by name | a removed member or outsider gets 404 on inbox, list, files, posting and rejoining |
+| 12 | Server adds a fake member (`test_roster_forgery.py`) | the server's own account reads the group | five server tricks (edited list, self-signed list, swapped keys, old list, fake admin) all refused |
+| 13 | Steal stored files (`test_file_storage.py`) | the pasted content sits in the DB as plain text | disk or S3 bucket holds only ciphertext; a changed byte, a swapped file and a wrong key are refused |
+| 14 | Trace a leaked copy (`test_leak_trace.py`) | every copy is identical | the invisible mark names whose copy leaked; a clean text accuses nobody |
+| 15 | Server learns metadata (`test_metadata.py`) | exact length and exact second stored | texts padded to 256 bytes, files to 64 KB, times rounded to the hour, no IP access log |
 
 ---
 
 ## ⚠️ Honest Security Limitations
 Full list in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md#5-known-limits-honest-boundary). The main ones:
-1. **No forward secrecy.** Per-message keys come from one long-term shared secret; a stolen private key plus saved ciphertext reveals old messages.
-2. **The served code is trusted.** A compromised server could send JavaScript that leaks keys (true for any web app).
+1. **Per-message keys, but no Double Ratchet yet.** All message keys come from one long-term shared secret per pair; a stolen private key plus saved ciphertext reveals old messages.
+2. **The served code is trusted.** A compromised server could send JavaScript that leaks keys (true for any web app). Installing the app doesn't change this: the service worker never caches code.
 3. **Recipients can keep a copy.** Expiry and view-once run in the recipient's app; a modified app or a photo of the screen gets around them.
-4. **Metadata is visible** to our server and, for 🔒SM2 texts, to Telegram: who talks to whom, when, and message size.
-5. **Demo transport.** Locally it is plain http; through the tunnel Cloudflare is in the path. A public deployment needs HTTPS end to end.
+4. **Metadata is reduced, not hidden.** Our server (and Telegram, for 🔒SM2 texts) sees who talks to whom and who is in a channel. Padding hides the exact size but not the size bucket; times are rounded to the hour, except that a timer message keeps an exact delete time (`expires_at`); the server sees IP addresses while handling requests, it just doesn't log them.
+5. **Workspace limits.** The workspace key isn't changed when a member is removed: they keep that key and the names they already saw (they get no new messages). A hacked server can freeze or withhold member lists and messages (it can't forge a list), and it sees who is in which channel. Channel keys are the same in both directions of a pair (random nonces keep this safe).
+6. **Leak tracing is evidence, not proof.** Retyping the text or an app that strips invisible characters removes the mark; every member holds the key that makes marks. Only images get a visible name stamp; other files download as plain bytes with no mark.
+7. **Demo transport.** Locally it is plain http; through the tunnel Cloudflare is in the path. A public deployment needs HTTPS end to end.
 
 ---
 
 ## 🔮 Future Work
 
-1. **Per-Recipient Invisible Watermarking**:
-   - Injecting recipient-specific invisible Unicode characters (such as Zero-Width Spaces `\u200B`, Zero-Width Non-Joiners `\u200C`, and Word Joiners `\u2060`) into sensitive plaintext before rendering.
-   - If a recipient leaks the text via copy-paste or screenshots OCR, the extracted zero-width binary signature identifies the exact leaking recipient handle.
-2. **Double-Ratchet Key Agreement**:
-   - Upgrading from per-message keys (one shared secret + counter) to the full Signal Double-Ratchet protocol (combining asymmetric DH ratchet with symmetric KDF chains) for post-compromise security.
-3. **Post-Quantum Cryptography (PQ-KEM)**:
-   - Integrating hybrid post-quantum key encapsulation (e.g. ML-KEM / Kyber768 + X25519) to guard against "Store Now, Decrypt Later" adversaries with future quantum hardware.
-4. **Encrypted Metadata**:
-   - Implementing sealed sender envelopes so the relaying server cannot see sender identity metadata.
+(Per-member invisible marks, once listed here, are now built: attack 14.)
+
+1. **Double-Ratchet Key Agreement**:
+   - Upgrading from per-message keys (one shared secret + counter) to the full Signal Double-Ratchet protocol (combining asymmetric DH ratchet with symmetric KDF chains), so a key stolen today doesn't open old messages and the chat recovers after a leak.
+2. **Post-Quantum Cryptography (PQ-KEM)**:
+   - Integrating hybrid post-quantum key encapsulation (X25519 + ML-KEM-768) to guard against "store now, decrypt later" attackers with future quantum computers.
+3. **Group key rotation on removal**:
+   - Make a new workspace key when a member is removed and hand it only to the people who stay (names then need re-encrypting, which needs a rename route); also per-direction channel keys.
+4. **Sealed sender**:
+   - Hide who sent a message from the server. Tried as step 11.5 and skipped on purpose: it needs a send route without a login (against our rule that the sender always comes from the session), and the server would still see the logged-in browser, the IP address and the time.

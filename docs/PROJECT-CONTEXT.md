@@ -34,7 +34,7 @@ Web addresses: `/` home page · `/v1/` insecure client · `/v2/` secure client �
 ## 3. Cryptography (all libsodium)
 - **Identity / signatures:** Ed25519. **Key agreement:** X25519 (long-term keys, not per session).
 - **Per-message keys:** `crypto_kdf_derive_from_key` (BLAKE2b) from the X25519 shared secret and the message counter.
-  This is **not forward secrecy**: all keys derive from one long-term shared secret.
+  These are **per-message keys, not a Double Ratchet**: all keys derive from one long-term shared secret.
 - **Message encryption:** ChaCha20-Poly1305 IETF, random 12-byte nonce, the JSON header is AEAD "associated data".
 - **Signature:** Ed25519 over header + ciphertext.
 - **Header fields:** version, sender, recipient, counter, timestamp, is_sensitive, ttl_seconds, one_time_view,
@@ -119,7 +119,7 @@ Planned: 9. Public deployment. 10. Email + forgot password with a recovery key.
 | Who/when/size (metadata) | yes | yes | yes (for 🔒SM2) | yes | yes |
 
 ## 11. Limitations (answer pattern: Admit → Why → Fix)
-1. **No forward secrecy** — one long-term shared secret → Double Ratchet (future).
+1. **Per-message keys only** — one long-term shared secret (stealing it exposes the conversation) → Double Ratchet (future).
 2. **Served JavaScript is trusted** — a hacked server could ship bad code → signed apps, SRI, CSP.
 3. **Receiver can screenshot / modify app** — enforced on their device → protects against server/theft/accidents only.
 4. **Metadata visible** (server, Telegram) → sealed sender (future).
@@ -152,7 +152,7 @@ Words never to use: "unbreakable", "100% secure", "military-grade", "forward sec
 - Multi-device key transfer (e.g. QR code). Stronger PIN storage (longer PIN, secure hardware).
 
 **Later (research steps)**
-- Double Ratchet (forward secrecy) · sealed sender (hide sender metadata) · Android keyboard / browser extension to seal in any app ·
+- Double Ratchet (new keys that old messages can't be recovered from) · sealed sender (hide sender metadata) · Android keyboard / browser extension to seal in any app ·
   post-quantum hybrid ML-KEM + X25519 · invisible per-receiver watermarks to trace leaks (traces, doesn't prevent).
 
 Order rationale: a reliable public version first, then convenience, then research-level cryptography.

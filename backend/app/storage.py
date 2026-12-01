@@ -56,6 +56,13 @@ class S3Storage:
             endpoint_url=os.environ.get("S3_ENDPOINT_URL") or None,
             region_name=os.environ.get("AWS_REGION", "us-east-1"),
         )
+        # The bucket is checked on the first file upload/download, not here: if Floci (or the network) is down, the
+        # server still starts and chats keep working; only file routes fail until storage is back.
+        self._ready = False
+
+    def _ensure_bucket(self):
+        if self._ready:
+            return
         from botocore.exceptions import ClientError
         try:
             self.client.head_bucket(Bucket=self.bucket)
@@ -70,6 +77,7 @@ class S3Storage:
                     "Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]})
             except ClientError:
                 pass                       # an emulator may not support these settings
+        self._ready = True
 
     def _key(self, file_id: str) -> str:
         if not _SAFE_ID.match(file_id):
@@ -77,11 +85,13 @@ class S3Storage:
         return "files/" + file_id + ".bin"
 
     def put(self, file_id: str, data: bytes):
+        self._ensure_bucket()
         self.client.put_object(Bucket=self.bucket, Key=self._key(file_id), Body=data,
                                ContentType="application/octet-stream")
 
     def get(self, file_id: str) -> bytes:
         from botocore.exceptions import ClientError
+        self._ensure_bucket()
         try:
             return self.client.get_object(Bucket=self.bucket, Key=self._key(file_id))["Body"].read()
         except ClientError:
