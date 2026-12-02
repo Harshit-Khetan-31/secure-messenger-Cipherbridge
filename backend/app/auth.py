@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import secrets
 import threading
+import os
 import time
 from collections import defaultdict, deque
 from typing import Optional
@@ -143,4 +144,11 @@ share_limiter = RateLimiter(limit=20)
 
 
 def client_ip(request: Request) -> str:
+    # On the internet (PUBLIC_MODE=1) the server sits behind the host's proxy, so request.client is the proxy and
+    # every visitor would share one rate-limit bucket. The proxy adds the real visitor as the LAST entry of
+    # X-Forwarded-For; entries before it can be faked by the visitor, so we never read those.
+    if os.environ.get("PUBLIC_MODE") == "1":
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",")[-1].strip()[:64] or "unknown"
     return request.client.host if request.client else "unknown"

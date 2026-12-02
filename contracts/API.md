@@ -88,6 +88,18 @@ Channels live inside a workspace and have their own member list. Rules the serve
 
 v1 routes only work on v1 users (users with no password). If any username in the request, or the recipient of the message being deleted, is a v2 account, the answer is 404. Without this, `/api/v1` would be a back door around every v2 check.
 
+## Public deployment (step 9, `PUBLIC_MODE=1`)
+With `PUBLIC_MODE=1` (the internet server on Render) the whole `/api/v1/...` group and the `/v1/` page are **not served** (404),
+and `/api/dump/messages` is 404 even if `LAB_MODE=1`. The lab setup on the laptop is unchanged.
+
+| Method | Path | Auth | Body | Response |
+|---|---|---|---|---|
+| POST | `/api/tg/webhook` | header `X-Telegram-Bot-Api-Secret-Token` = `TELEGRAM_WEBHOOK_SECRET` (constant-time compare) | a Telegram `Update` JSON, max 1 MB | 200 `{"ok":true}` / 401 missing or wrong secret / 404 when `TELEGRAM_WEBHOOK_SECRET` is not set / 503 bot not running / 400 bad JSON / 413 too big |
+
+Only Telegram calls the webhook. The server registers it itself on start-up (`setWebhook` with the secret) when
+`PUBLIC_MODE=1`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and an https `MINIAPP_URL` are all set. Rate limits use
+the last `X-Forwarded-For` entry (added by the host's proxy) in public mode, and the direct connection address otherwise.
+
 `payload` is opaque to the server: plaintext for v1, and a base64 ciphertext envelope for v2 (see `docs/PROTOCOL.md`).
 
 Static: `/` (home page), `/v1/` (frontend/legacy-insecure), `/v2/` (frontend/web), `/tg/` (frontend/telegram-miniapp), `/shared/` (frontend/shared).

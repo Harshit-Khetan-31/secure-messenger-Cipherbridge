@@ -21,6 +21,7 @@ This report records the automated attack tests executed against **Client v1** (N
 | Steal stored files | plaintext readable | plaintext readable | only ciphertext, tamper caught | only ciphertext, tamper caught | **✅ PASS** |
 | Trace a leaked copy | can't tell who leaked | can't tell who leaked | leaker identified | leaker identified | **✅ PASS** |
 | Server learns metadata | exact size and time | exact size and time | sizes padded, rough times | sizes padded, rough times | **✅ PASS** |
+| Attack the public site | v1 client and API open | v1 client and API open | v1, lab dump and fake webhook refused | v1, lab dump and fake webhook refused | **✅ PASS** |
 
 ---
 
@@ -85,3 +86,7 @@ This report records the automated attack tests executed against **Client v1** (N
 ### Attack 15: The Server Learns Metadata
 - **Client v1 Result**: `exact size and time`. The text sits in the database as it was typed, so a short and a long message have different sizes, and the exact second is stored.
 - **Client v2 Defense**: `sizes padded, rough times`. Texts are padded inside the encryption to 256-byte blocks and files to 64 KB blocks (libsodium ISO/IEC 7816-4 padding), so "ok" and a long paragraph, or a 1 KB and a 50 KB file, look the same size in the database and in storage. 1:1 message times are stored rounded down to the hour, like channels. uvicorn's access log (IP address, time and URL of every request) is switched off. Removing the padding flag from the signed header is caught, and old unpadded messages still open. Limit: padding hides the exact length, not the rough size; the server still sees who talks to whom, roughly when, and the IP address while a request is being handled.
+
+### Attack 16: Attack the Public Site
+- **Client v1 Result**: `v1 client and API open`. On the lab setup the insecure v1 client and its `/api/v1` endpoints answer anyone, which is what the other attacks use as their target.
+- **Client v2 Defense**: `v1, lab dump and fake webhook refused`. With `PUBLIC_MODE=1` (the internet deployment) the test starts a throwaway server with a temporary database and checks that `/v1/` and `/api/v1/...` do not exist (404), the lab dump is 404 even when `LAB_MODE=1` was left on, the home page has no link to v1, and a fake Telegram update to `/api/tg/webhook` gets 401 with no secret header or a wrong one (the secret is compared in constant time). Normal v2 pages and sign-up still work. The test blanks the bot token so it can never touch the real bot. Limit: it checks our server's answers, not the host (Render) or Telegram themselves.

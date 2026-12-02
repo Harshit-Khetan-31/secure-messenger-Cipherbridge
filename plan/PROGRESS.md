@@ -127,3 +127,30 @@ a screen recording as backup, print `docs/RESULTS.md`. After the presentation: s
   User to add to `secrets/.env.example` (Claude can't edit secrets/): the 6 optional S3/Floci keys from docs/API-NOTES.md, empty.
 - Next: step 9 (public deployment), then step 10 (email + reset). Push only when the user asks.
 Tip for testing: use separate Chrome profiles or browsers, not private windows (they delete keys when closed).
+
+## Step 9 in progress (2026-12-03)
+Decision: hosting on Render free (Docker, no disk), keep SQLite and back it up with Litestream into a Neon Object
+Storage bucket (restore at start); NOT the Postgres port (650 lines of SQLite SQL, 4 attacks open the DB file).
+Vercel rejected (read-only disk, no SQLite). Neon project + Render service created by the user (secrets only in
+Render's settings page / a Notepad file outside the repo). Verified in docs: Neon storage is S3-compatible (path-style,
+multipart, list, batch delete); encryption-config calls return 501 (our code ignores that); DeleteObject soft-deletes.
+Added `scripts/check_s3.py` (user runs it; prints OK/FAIL only). Next: Litestream test in Docker, PUBLIC_MODE (no v1,
+no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/render.yaml, attack 16, docs.
+- 2026-12-03 code part of step 9 built (not committed/pushed yet): PUBLIC_MODE=1 drops /v1 + /api/v1, forces the lab dump
+  off, hides the v1 link on the home page; rate limits use the last X-Forwarded-For entry in public mode; new
+  `/api/tg/webhook` (secret header, constant-time compare, 1 MB cap) with the bot started inside the server and
+  `setWebhook` on start-up; bot handlers shared via `register_handlers`. Dockerfile (python 3.12-slim, Litestream
+  0.5.19, non-root user), start.sh (restore if missing, then `litestream replicate -exec uvicorn`), litestream.yml,
+  .dockerignore (no secrets/tests/docs), .gitattributes LF for .sh. Attack 16 `test_public_mode.py`: suite 16/16 PASS;
+  the lab server (no public mode) answers /v1/ and /api/v1 with 200, so attack 16's v2 checks fail there. Docker
+  image built and run locally: /, /v2/, /tg/ 200; /v1, /api/v1, dump 404; v2 register 201; runs as uid 10001.
+  Neon bucket check (`scripts/check_s3.py`, run by the user): head/put/get/list/delete all OK.
+  NOT yet verified: Litestream restore from the Neon bucket (the user's key file was deleted) -> test it on Render:
+  sign up, Manual Deploy/Restart, sign in again. Note: running `run_demo.py` on the laptop (polling) removes the
+  public webhook; redeploy/restart on Render to set it again.
+- 2026-12-03 security review of step 9: no critical/high. Fixed: webhook secret must be 32+ chars of [A-Za-z0-9_-]
+  (else bot off), Content-Length checked before reading the body, /docs /redoc /openapi.json off in public mode
+  (attack 16 checks it), dump hidden from the API map, Litestream download checked against the release sha256,
+  app user can't write /app (only /data), menu button set in webhook mode (post_init called by hand), warning if the
+  home page's v1 link pattern stops matching. Open (check on the live site): is the LAST X-Forwarded-For entry the real
+  visitor on Render? Suite 16/16 PASS after the fixes.

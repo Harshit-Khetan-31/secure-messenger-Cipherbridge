@@ -213,13 +213,14 @@ def telegram_share(req: TelegramShareRequest, user: str = Depends(require_user))
         raise HTTPException(status_code=502, detail="Telegram refused the share: " + str(data.get("description", ""))[:120])
     return {"prepared_id": data["result"]["id"]}
 
-@router.get("/dump/messages")
+@router.get("/dump/messages", include_in_schema=False)
 def dump_messages():
     """
     Lab-only "database breach" view for demos. Off unless the server runs with LAB_MODE=1 in secrets/.env.
     When it is off, it looks like the endpoint does not exist (404).
     """
-    if os.environ.get("LAB_MODE") != "1":
+    # PUBLIC_MODE=1 (the internet deployment) switches the lab pages off for good, even if LAB_MODE was left on by mistake.
+    if os.environ.get("LAB_MODE") != "1" or os.environ.get("PUBLIC_MODE") == "1":
         raise HTTPException(status_code=404, detail="Not Found")
     return {"stored_messages": database.raw_dump_messages()}
 

@@ -107,6 +107,14 @@ async def post_init(app: Application):
     log.info("CipherBridge bot @%s is running. Mini App: %s", me.username, miniapp_url())
 
 
+def register_handlers(app: Application):
+    """Shared by polling (this file, on the laptop) and the webhook (backend/app/telegram_webhook.py, on the internet)."""
+    app.add_handler(CommandHandler(["start", "help"], start))
+    app.add_handler(MessageHandler(filters.TEXT & filters.Regex(r"SM2:"), sealed_message))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, other_message))
+    app.add_handler(InlineQueryHandler(inline_query))
+
+
 def main():
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
@@ -115,10 +123,7 @@ def main():
         sys.exit("MINIAPP_URL must be an https:// address ending in /tg/ (Telegram only opens https Mini Apps).")
 
     app = Application.builder().token(token).post_init(post_init).build()
-    app.add_handler(CommandHandler(["start", "help"], start))
-    app.add_handler(MessageHandler(filters.TEXT & filters.Regex(r"SM2:"), sealed_message))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, other_message))
-    app.add_handler(InlineQueryHandler(inline_query))
+    register_handlers(app)
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
