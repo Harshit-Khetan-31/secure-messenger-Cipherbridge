@@ -10,3 +10,6 @@ dbs:
       path: ${LITESTREAM_PREFIX}
       endpoint: ${AWS_ENDPOINT_URL_S3}
       region: ${AWS_REGION}
+      # Neon (like most non-AWS storage) only accepts path-style addresses (https://host/bucket/key). Litestream only
+      # switches this on by itself for providers it recognises, and Neon isn't one: without it every call got 404.
+      force-path-style: true

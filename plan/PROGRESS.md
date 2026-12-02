@@ -154,3 +154,8 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   app user can't write /app (only /data), menu button set in webhook mode (post_init called by hand), warning if the
   home page's v1 link pattern stops matching. Open (check on the live site): is the LAST X-Forwarded-For entry the real
   visitor on Render? Suite 16/16 PASS after the fixes.
+- 2026-12-03 first Render deploy: image built, start failed: Litestream restore got 404 on ListObjectsV2 from Neon.
+  Cause: Litestream only uses path-style addresses for providers it recognises (Floci worked because its address has
+  a port); Neon needs path-style. Fix: `force-path-style: true` in litestream.yml. Proved on Floci: sign up in
+  container A, stop it, fresh container B restores from the bucket and the same login works (200). start.sh now
+  prints a clear error and stops (never starts empty) if the bucket can't be read.
