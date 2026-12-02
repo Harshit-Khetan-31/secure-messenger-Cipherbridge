@@ -73,7 +73,7 @@ Aadhaar-like numbers, API keys) switches sensitive mode on by itself.
 
 ## 4. Attacks and results
 Fifteen attack modules in `attacks/` run each attack against v1 and v2 (`python attacks\run_all_attacks.py`).
-Latest run (also in [RESULTS.md](RESULTS.md)): **15/15 PASS**. Attacks 11–15 belong to the workspace extension (section 7).
+Latest run (also in [RESULTS.md](RESULTS.md)): **16/16 PASS**. Attacks 11–15 belong to the workspace extension (section 7).
 
 | Attack | v1 result | v2 result |
 | :--- | :--- | :--- |

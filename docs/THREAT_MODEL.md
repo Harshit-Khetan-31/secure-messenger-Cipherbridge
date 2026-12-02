@@ -94,7 +94,11 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
    HTTPS to Cloudflare, which forwards to the laptop. Cloudflare could see the (already encrypted) traffic and the
    session tokens. A public deployment needs HTTPS end to end.
 6. **Rate limits live in memory.** They reset when the server restarts, and behind the tunnel all users share one IP
-   (the per-username login limit still protects each account).
+   (the per-username login limit still protects each account). On the public site (step 9) we could not confirm what
+   address Render's proxy passes on, and a live test showed per-address limits did not trigger (8 wrong logins in a
+   row), so we don't trust any address there: logins are limited per username (10 a minute, from anywhere) and
+   sign-ups in total (60 a minute). The price: someone can slow down a victim's sign-in for a minute, and a very
+   busy sign-up minute can be refused.
 7. **Copied initData** works for up to 1 hour; it is only handed to the Mini App, so copying it needs the user's device.
 8. **XSS check is a code scan**, not a run in a real browser. It proves there is no HTML sink in our code today; a
    Content-Security-Policy header would be a second line of defense (future work).
@@ -115,3 +119,16 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
 15. **No sealed sender.** For 1:1 messages the server knows the sender (it takes it from the session). Channel messages
     are stored without a sender, but the server sees who was logged in when the upload arrived. A sealed-sender route
     was skipped on purpose: it needs a send route without a login, and the server would still see the browser, IP and time.
+16. **Public hosting (step 9).** The site runs on Render's free plan and the database backup and encrypted files sit in
+    Neon Object Storage. Both can see metadata (who signs up, who talks to whom, when, sizes), like our own server,
+    and both only ever hold password hashes, public keys and ciphertext. Render and Cloudflare also see visitors' IP
+    addresses (we don't log them). The free plan sleeps after 15 minutes without visitors (the first request takes
+    about a minute), and the database lives on a disk that is wiped on every restart: Litestream copies each change to
+    the bucket about once a second and restores it at start, so a crash can lose roughly the last second of changes.
+17. **Deleted files may linger.** Neon's `DeleteObject` is a soft delete, so a file removed or expired in the app may
+    stay in the bucket for a while. It is ciphertext, and its key is gone with the message.
+18. **The Telegram bot webhook is open to the internet** but needs a secret header (32+ random characters, checked in
+    constant time): without it the route answers 401. Whoever learns that secret could make the bot post messages,
+    never read any (the bot has no keys and only sees ciphertext).
+19. **One bot, one place.** The laptop demo (polling) and the public site (webhook) share one Telegram bot: running
+    `run_demo.py` switches the bot to the laptop, and restarting the Render service switches it back.

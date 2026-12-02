@@ -27,7 +27,7 @@ channels, encrypted files and leak tracing, where the server stores only ciphert
 - **Installable app:** `/v2/` can be installed like an app (Chrome/Edge, or "Add to home screen" on a phone). Its
   service worker only shows an offline page and never stores code, API answers or keys.
 - **CipherBridge (Telegram):** the same v2 client as a Telegram Mini App, plus `🔒SM2:` sealed texts for any chat.
-- **Attack lab:** 15 attacks run against v1 and v2; latest run 15/15 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
+- **Attack lab:** 16 attacks run against v1 and v2; latest run 16/16 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
 
 ## 🧭 Architecture
 ```mermaid
@@ -174,10 +174,10 @@ python scripts/run_demo.py --no-telegram
 
 ### 3. Run the attack suite (second terminal)
 ```powershell
-python attacks\run_all_attacks.py    # expect 15/15 PASS
+python attacks\run_all_attacks.py    # expect 16/16 PASS
 ```
 ```bash
-python attacks/run_all_attacks.py    # expect 15/15 PASS
+python attacks/run_all_attacks.py    # expect 16/16 PASS
 ```
 
 ### 4. Optional: keep files in S3 (Floci, a local AWS emulator)
@@ -268,6 +268,28 @@ changes on every cloudflared restart. Telegram (and our server) still see who ta
 
 ---
 
+## 🌍 Deploy online (Render + Neon, free)
+
+The same app runs publicly with a fixed address, so the Mini App no longer loses its keys when a tunnel address changes.
+
+- **Render** runs the `Dockerfile` (web service, free plan, Docker). With `PUBLIC_MODE=1` the insecure v1 client, `/api/v1`,
+  the lab dump and the API docs pages are not served, and the bot works through a webhook (`/api/tg/webhook`, secret header).
+- **Litestream** (inside the image) backs up the SQLite database into a **Neon Object Storage** bucket about once a second
+  and restores it when the server starts, because Render's free plan wipes the disk on every restart. Encrypted files go to
+  the same bucket (`FILE_STORAGE=s3`).
+- **Settings** (typed on Render's *Environment* page, never in the repo, no quotes around values): `PUBLIC_MODE=1`,
+  `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (`python -c "import secrets; print(secrets.token_urlsafe(32))"`, 32+
+  characters), `MINIAPP_URL` (`https://<your-service>.onrender.com/tg/`), `FILE_STORAGE=s3`, `AWS_ENDPOINT_URL_S3`,
+  `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET`, `AWS_REGION=us-east-2`. Do not set `LAB_MODE`.
+- **Check:** `python scripts\check_s3.py <file with the storage keys>` tests the bucket without printing a key. Restart the
+  service and sign in again to prove the backup restores. If the start log says it could not read the backup bucket, the
+  `[diag]` lines under it say which setting is wrong.
+- **Limits:** the free plan sleeps after 15 minutes idle (first request ~1 minute). The laptop demo and the public site share
+  one bot: `run_demo.py` moves the bot to the laptop, a Render restart moves it back. See limits 16-19 in
+  [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+
+---
+
 ## 🔍 Data Loss Prevention (DLP) Subsystem
 
 Client v2 includes a pre-transmission Data Loss Prevention (DLP) engine in [frontend/shared/dlp.js](frontend/shared/dlp.js):
@@ -293,7 +315,7 @@ python attacks\run_all_attacks.py
 python attacks/run_all_attacks.py
 ```
 
-### Latest results (copied from [docs/RESULTS.md](docs/RESULTS.md), which the suite writes): 15/15 PASS
+### Latest results (copied from [docs/RESULTS.md](docs/RESULTS.md), which the suite writes): 16/16 PASS
 | Attack | v1 Expected | v1 Actual | v2 Expected | v2 Actual | Result |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | MITM swaps keys | succeeds silently | succeeds silently | key change detected | key change detected | **✅ PASS** |
@@ -311,6 +333,7 @@ python attacks/run_all_attacks.py
 | Steal stored files | plaintext readable | plaintext readable | only ciphertext, tamper caught | only ciphertext, tamper caught | **✅ PASS** |
 | Trace a leaked copy | can't tell who leaked | can't tell who leaked | leaker identified | leaker identified | **✅ PASS** |
 | Server learns metadata | exact size and time | exact size and time | sizes padded, rough times | sizes padded, rough times | **✅ PASS** |
+| Attack the public site | v1 client and API open | v1 client and API open | v1, lab dump and fake webhook refused | v1, lab dump and fake webhook refused | **✅ PASS** |
 
 Detailed technical explanations are preserved in [docs/RESULTS.md](docs/RESULTS.md).
 
@@ -332,6 +355,7 @@ Detailed technical explanations are preserved in [docs/RESULTS.md](docs/RESULTS.
 | 13 | Steal stored files (`test_file_storage.py`) | the pasted content sits in the DB as plain text | disk or S3 bucket holds only ciphertext; a changed byte, a swapped file and a wrong key are refused |
 | 14 | Trace a leaked copy (`test_leak_trace.py`) | every copy is identical | the invisible mark names whose copy leaked; a clean text accuses nobody |
 | 15 | Server learns metadata (`test_metadata.py`) | exact length and exact second stored | texts padded to 256 bytes, files to 64 KB, times rounded to the hour, no IP access log |
+| 16 | Attack the public site (`test_public_mode.py`) | v1 client, `/api/v1` and the lab dump answer anyone | with `PUBLIC_MODE=1`: v1, `/api/v1`, the dump and the API docs pages are 404, a fake Telegram webhook call is 401, and password guessing with fake addresses hits a per-username limit (429) |
 
 ---
 

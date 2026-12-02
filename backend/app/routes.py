@@ -56,6 +56,8 @@ class MessageSendRequest(BaseModel):
 def register(req: AccountRequest, request: Request):
     """Creates an account with an Argon2id password hash and logs it in."""
     auth.register_limiter.hit(auth.client_ip(request))
+    if auth.PUBLIC_MODE:
+        auth.register_total_limiter.hit("all")
     if req.username.startswith(TELEGRAM_PREFIX):
         raise HTTPException(status_code=400, detail="Names starting with tg_ are reserved for Telegram accounts")
     if not database.create_account(req.username, auth.hash_password(req.password)):
@@ -67,6 +69,8 @@ def login(req: LoginRequest, request: Request):
     """Same 401 text for an unknown user and a wrong password, so attackers can't find valid usernames."""
     username = req.username.strip().lower()
     auth.login_limiter.hit(f"{auth.client_ip(request)}|{username}")
+    if auth.PUBLIC_MODE:
+        auth.login_user_limiter.hit(username)     # no address involved: can't be dodged with a fake header
     if username.startswith(TELEGRAM_PREFIX):
         # Telegram accounts have no password; they sign in only through /api/tg/auth.
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=auth.INVALID_LOGIN)

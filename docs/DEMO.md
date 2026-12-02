@@ -20,7 +20,7 @@ Part 4b (Campus Secure Workspace, about 90 s) is optional: skip it if time is sh
    - Browser 2 (or a private window): http://127.0.0.1:8000/v2/ signed in as a second account, for example **harshit_khetan**
    - Phone: Telegram → your bot → **Open CipherBridge**, PIN entered, chat with **ishan** open
    - WhatsApp Web on the laptop (to receive the sealed text)
-5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 15/15 PASS.
+5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 16/16 PASS.
 6. Have [RESULTS.md](RESULTS.md) printed or open as a backup, the [screenshots](screenshots/README.md) ready in a folder,
    and your screen recording of one full rehearsal (Win+Alt+R records with the Xbox Game Bar; Win+Shift+R uses Snipping Tool).
 7. **For part 4b (workspace):**
@@ -77,7 +77,7 @@ Part 4b (Campus Secure Workspace, about 90 s) is optional: skip it if time is sh
    rough bucket." (Attack 11 also uploads small encrypted test files; they look the same.)
 6. Then part 5: the suite shows the five workspace rows (11–15) next to the first ten.
 
-### 5. All fifteen attacks (1 min) — terminal
+### 5. All sixteen attacks (1 min) — terminal
 Run `python attacks\run_all_attacks.py`, or show the result you ran before. Point at two rows:
 - **MITM swaps keys:** v1 "succeeds silently", v2 "key change detected".
 - **Reuse old/stolen session:** v1 "no session needed", v2 "old/stolen token refused".

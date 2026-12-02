@@ -89,6 +89,11 @@ def test_v2():
             checks["v2 pages still served"] = requests.get(base + "/v2/", timeout=10).status_code == 200
             reg = requests.post(base + "/api/register", json={"username": "pubtest_user", "password": "a long test password 123"}, timeout=30)
             checks["v2 sign-up still works"] = reg.status_code in (200, 201)
+            # Password guessing with a fake X-Forwarded-For each time (found live on Render in step 9: 8 wrong logins in a
+            # row were never limited). The per-username limit must stop it whatever the header says.
+            codes = [requests.post(base + "/api/login", json={"username": "pubtest_user", "password": f"wrong guess {i}!!"},
+                                   headers={"X-Forwarded-For": f"10.9.8.{i}"}, timeout=30).status_code for i in range(14)]
+            checks["password guessing with fake addresses is limited"] = 429 in codes
             failed = [k for k, ok in checks.items() if not ok]
             if failed:
                 print("  [public mode] checks that failed:", ", ".join(failed))

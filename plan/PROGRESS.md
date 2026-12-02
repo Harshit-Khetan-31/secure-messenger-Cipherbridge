@@ -159,3 +159,13 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   a port); Neon needs path-style. Fix: `force-path-style: true` in litestream.yml. Proved on Floci: sign up in
   container A, stop it, fresh container B restores from the bucket and the same login works (200). start.sh now
   prints a clear error and stops (never starts empty) if the bucket can't be read.
+- 2026-12-03 LIVE on Render (https://secure-messenger-cipherbridge.onrender.com): deploy worked after two fixes
+  (Litestream path-style; then a wrong `AWS_ENDPOINT_URL_S3` value on Render, found with the [diag] lines). Verified
+  live: /, /v2/, /tg/ 200; /v1/, /api/v1, dump, /docs, /openapi.json 404; fake webhook 401. User signed up, restarted the
+  service and signed in again: the Neon backup restores the database.
+  Live rate-limit test FAILED: 8 wrong logins in a row (fake header or none) were never limited, so per-address
+  limits don't work behind Render (header contents unknown). Fix: X-Forwarded-For no longer read; public mode adds a
+  per-username login limit (10/min) and a total sign-up limit (60/min). Attack 16 now sends 14 wrong logins with
+  fake headers and needs a 429. Suite 16/16 PASS. README "Deploy online", THREAT_MODEL limits 6 and 16-19, API.md,
+  results counts updated (README/START-HERE/DEMO/REPORT 16/16). Still to check by hand: bot /start + Mini App on the
+  phone, two accounts chatting on the live site. Then tick step 9.

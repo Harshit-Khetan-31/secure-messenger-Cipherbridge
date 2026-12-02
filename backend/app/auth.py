@@ -144,11 +144,16 @@ share_limiter = RateLimiter(limit=20)
 
 
 def client_ip(request: Request) -> str:
-    # On the internet (PUBLIC_MODE=1) the server sits behind the host's proxy, so request.client is the proxy and
-    # every visitor would share one rate-limit bucket. The proxy adds the real visitor as the LAST entry of
-    # X-Forwarded-For; entries before it can be faked by the visitor, so we never read those.
-    if os.environ.get("PUBLIC_MODE") == "1":
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            return forwarded.split(",")[-1].strip()[:64] or "unknown"
+    # We never read X-Forwarded-For: a visitor can write anything in it, and we could not confirm what Render's proxy
+    # puts there (step 9 test: a fake header or no header, 8 wrong logins in a row were never limited). On the internet
+    # the per-address limits above therefore only count the proxy's address; the limits below do not use an address at all.
     return request.client.host if request.client else "unknown"
+
+
+# Internet deployment (PUBLIC_MODE=1) only: limits that cannot be dodged by faking an address.
+# - Login: 10 wrong-or-right tries per minute for one username, from anywhere (stops password guessing on one account;
+#   the price is that someone can slow down a victim's sign-in for a minute, which is the lesser harm).
+# - Register: 60 new accounts per minute in total (stops a script from filling the database).
+login_user_limiter = RateLimiter(limit=10)
+register_total_limiter = RateLimiter(limit=60)
+PUBLIC_MODE = os.environ.get("PUBLIC_MODE") == "1"
