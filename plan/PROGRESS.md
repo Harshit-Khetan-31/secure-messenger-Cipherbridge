@@ -193,3 +193,10 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   stolen session can't change the email, the old inbox is warned, and the link uses '#'. Suite 17/17 PASS; browser tests
   e2e_reset (now also wrong password), e2e_one_to_one, e2e_pwa pass with no console errors. Accepted: global 30/min
   forgot limit, in-memory limiter keys.
+- 2026-12-03 (night) 10a LIVE and confirmed by the user: Brevo key (Transactional email = All, everything else None, MCP key
+  off) + MAIL_FROM on Render; confirmation/reset emails work on https://secure-messenger-cipherbridge.onrender.com.
+  User to do: delete the old full-access Brevo key; add BREVO_API_KEY=, MAIL_FROM=, APP_BASE_URL= (empty) to secrets/.env.example.
+  Handoff for tomorrow: start 10b (8-word recovery phrase so a reset keeps the keys; wordlist.js with a public 2048-word
+  list, crypto.js phrase->key via Argon2id + XChaCha20, vault with one inner key locked twice, server stores only the
+  recovery-locked copy, crypto-auditor must review, attack test). Plan was approved in chat; present file list first.
+  Then: user's step 8 tasks (recording, printing, 2 screenshots), delete OneDrive key file, consider new Neon keys.
