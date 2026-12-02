@@ -169,3 +169,11 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   fake headers and needs a 429. Suite 16/16 PASS. README "Deploy online", THREAT_MODEL limits 6 and 16-19, API.md,
   results counts updated (README/START-HERE/DEMO/REPORT 16/16). Still to check by hand: bot /start + Mini App on the
   phone, two accounts chatting on the live site. Then tick step 9.
+- 2026-12-03 STEP 9 DONE. Live: https://secure-messenger-cipherbridge.onrender.com (v2 /v2/, Mini App /tg/, bot webhook).
+  Verified by hand by the user: sign-up, Render restart, sign-in again (Neon backup restores the DB); Mini App on the phone
+  opens and unlocks with the PIN; laptop opens the live site. Live rate-limit re-test after the fix: 429s appear within 13
+  wrong logins (per-username limit holds; per-address buckets are uneven behind Render's proxies). Suite 16/16 PASS.
+  Not tested live (do before the demo): sealing in the Mini App and opening in the other account.
+  Free plan sleeps after 15 min idle. Neon + Render keys live only on Render's settings page; the user deleted the Notepad key file.
+  Handoff: render deploys are manual (auto-deploy off): push to `mine upgrades`, then Manual Deploy.
+  Next: step 10 (email + forgot password), or finish the user's step 8 tasks (recording, printing, 2 screenshots).

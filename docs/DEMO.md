@@ -3,6 +3,18 @@
 The story: **v1 falls to each attack, v2 holds, and CipherBridge brings the same protection into Telegram.**
 Part 4b (Campus Secure Workspace, about 90 s) is optional: skip it if time is short.
 
+## Option: run the demo from the live site (step 9)
+
+The messenger also runs on the internet at **https://secure-messenger-cipherbridge.onrender.com/v2/** (Mini App at `/tg/`,
+the bot works through a webhook). Parts 3, 4 and 4b work there with no laptop server and no tunnel. Parts 2 (v1 falls)
+and 5 (attack table) still need the laptop setup below, because v1 and the lab pages are switched off on the public site.
+- Open the site once **about 5 minutes before** you start: the free plan sleeps after 15 minutes idle and the first request
+  takes about a minute.
+- Don't run `run_demo.py` on the laptop while you want the bot on the live site: it moves the bot to the laptop. Afterwards,
+  restart the service on Render (**⋯ → Restart service**) to move it back.
+- The phone keeps its PIN and keys for this address, so the Mini App only asks to unlock.
+- If the live site is down: use the laptop setup below, or the recording and the screenshots.
+
 ## Before the presentation (15 minutes before)
 
 1. **Laptop:** plugged in, and set to never sleep (Settings → System → Power → "When plugged in, put my device to
@@ -97,6 +109,7 @@ Run `python attacks\run_all_attacks.py`, or show the result you ran before. Poin
 | Mini App won't load | The tunnel or laptop stopped. Ctrl+C the launcher and run `python scripts\run_demo.py` again (the bot gets the new address by itself). Reopen the Mini App. |
 | "Telegram login is not set up" | The token is missing in `secrets\.env`. Add it and restart the launcher. |
 | No internet at all | Skip part 4: show the web parts on `127.0.0.1` (they don't need the internet), the printed RESULTS.md, and `docs\screenshots\`. |
+| Live site is slow or shows an error | It was asleep (free plan): wait a minute and reload. On Render check **Logs** for `[start] server + continuous backup`; a `[diag]` block means a bucket setting is wrong. |
 | Laptop or app fails completely | Play the screen recording, then walk through `docs\screenshots\` (attack table, database, 401, key change, image stamp). |
 | Port 8000 already in use | An old server is still running. Close that terminal, or restart the laptop's terminal windows, then start again. |
 | Attack suite shows a FAIL for the dump endpoint | `LAB_MODE=1` is set in `secrets\.env`. Remove it and restart. |
