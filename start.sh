@@ -15,6 +15,7 @@ if [ -n "$S3_BUCKET" ] && [ -n "$AWS_ENDPOINT_URL_S3" ] && [ -n "$AWS_ACCESS_KEY
     # If the bucket can't be read, stop instead of starting empty (an empty start would look like everyone's account vanished).
     litestream restore -config /app/litestream.yml -if-db-not-exists -if-replica-exists "$DB" || {
         echo "[start] ERROR: could not read the backup bucket. Check S3_BUCKET, AWS_ENDPOINT_URL_S3 and the two AWS keys on Render."
+        python /app/s3_diag.py || true      # prints what is wrong, never a key
         exit 1
     }
     echo "[start] server + continuous backup"

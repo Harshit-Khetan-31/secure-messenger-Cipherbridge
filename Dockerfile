@@ -20,7 +20,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 # Only what the server needs (see .dockerignore: no secrets, no tests, no docs)
 COPY backend backend
 COPY frontend frontend
-COPY litestream.yml start.sh ./
+COPY litestream.yml start.sh s3_diag.py ./
 RUN chmod +x start.sh
 
 # The database lives here; Litestream keeps it safe in the bucket.
