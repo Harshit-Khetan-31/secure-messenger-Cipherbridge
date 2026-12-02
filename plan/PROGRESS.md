@@ -177,3 +177,19 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   Free plan sleeps after 15 min idle. Neon + Render keys live only on Render's settings page; the user deleted the Notepad key file.
   Handoff: render deploys are manual (auto-deploy off): push to `mine upgrades`, then Manual Deploy.
   Next: step 10 (email + forgot password), or finish the user's step 8 tasks (recording, printing, 2 screenshots).
+- 2026-12-03 step 10a built (not committed yet, security review running): optional email at sign-up + envelope button
+  (not in the Mini App), confirm link (24 h, once), "Forgot password?" -> reset link (30 min, once, only to a CONFIRMED
+  email, same answer + speed for unknown emails via BackgroundTasks, link from APP_BASE_URL/MINIAPP_URL never Host),
+  reset ends every session + "password changed" email. Tokens: token_urlsafe(32), SHA-256 hash stored, used flag,
+  single-use UPDATE. mailer.py: Brevo API (BREVO_API_KEY, MAIL_FROM) or laptop outbox folder (never in public mode).
+  Attack 17 test_password_reset.py: suite 17/17 PASS; fails on the previous commit. Browser test e2e_reset.py passes,
+  e2e_one_to_one passes (1 timing flake, then 3 passes). Limit: reset gives new keys until 10b (recovery phrase).
+  User to do later: Brevo account + sender + API key -> Render env BREVO_API_KEY, MAIL_FROM; add both (empty) to
+  secrets/.env.example.
+- 2026-12-03 10a security review: no critical/high. Fixed the 3 mediums + cheap lows: email change needs the current
+  password (403) and warns the old confirmed inbox; confirm emails max 3/hour per address + 250 emails/day cap;
+  forgot-password lookup moved after the answer (no timing gap); email change cancels open reset links; unique index on
+  confirmed emails; tokens in the '#' part of links (never in server logs) + no-referrer. Attack 17 now also checks a
+  stolen session can't change the email, the old inbox is warned, and the link uses '#'. Suite 17/17 PASS; browser tests
+  e2e_reset (now also wrong password), e2e_one_to_one, e2e_pwa pass with no console errors. Accepted: global 30/min
+  forgot limit, in-memory limiter keys.

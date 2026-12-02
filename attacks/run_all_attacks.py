@@ -37,6 +37,7 @@ import test_file_storage
 import test_leak_trace
 import test_metadata
 import test_public_mode
+import test_password_reset
 
 SERVER_URL = os.environ.get("SERVER_BASE", "http://127.0.0.1:8000")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -90,6 +91,7 @@ def run_suite():
         test_leak_trace,
         test_metadata,
         test_public_mode,
+        test_password_reset,
     ]
 
     results = []
@@ -200,6 +202,10 @@ def write_results_markdown(results):
         f.write("\n### Attack 16: Attack the Public Site\n")
         f.write("- **Client v1 Result**: `v1 client and API open`. On the lab setup the insecure v1 client and its `/api/v1` endpoints answer anyone, which is what the other attacks use as their target.\n")
         f.write("- **Client v2 Defense**: `v1, lab dump and fake webhook refused`. With `PUBLIC_MODE=1` (the internet deployment) the test starts a throwaway server with a temporary database and checks that `/v1/` and `/api/v1/...` do not exist (404), the lab dump is 404 even when `LAB_MODE=1` was left on, the home page has no link to v1, and a fake Telegram update to `/api/tg/webhook` gets 401 with no secret header or a wrong one (the secret is compared in constant time). Normal v2 pages and sign-up still work. The test blanks the bot token so it can never touch the real bot. Limit: it checks our server's answers, not the host (Render) or Telegram themselves.\n")
+
+        f.write("\n### Attack 17: Take Over an Account Through a Reset Link\n")
+        f.write("- **Client v1 Result**: `account taken over`. v1 has no passwords, so using someone's name is enough to act as them.\n")
+        f.write("- **Client v2 Defense**: `takeover blocked`. Reset and confirm links carry a 256-bit random token (`secrets.token_urlsafe(32)`); the server stores only its SHA-256 hash, with a purpose, a used flag and an expiry (reset 30 minutes, confirm 24 hours). The test checks: the same answer and about the same speed for a known and an unknown email (the email is sent after the answer), 20 guessed links refused, a used link and an expired link refused, the link in the email ignores a fake `Host` header, only a confirmed email can reset, an email confirmed on one account can't be confirmed on a second one, and the reset ends every session (a stolen token stops working). Emails are read from the laptop's outbox folder. Limit: the reset is only as strong as the user's email inbox, and a reset gives new keys (contacts see \"key changed\").\n")
 
     print(f"\n📄 Results successfully recorded to {RESULTS_PATH}")
 

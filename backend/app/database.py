@@ -58,6 +58,25 @@ def init_db():
         columns = [row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
         if "password_hash" not in columns:
             conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT NULL")
+        # Step 10a: optional email per account. Stored readable, because the server must be able to send to it.
+        if "email" not in columns:
+            conn.execute("ALTER TABLE users ADD COLUMN email TEXT NULL")
+        if "email_verified" not in columns:
+            conn.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
+        # A confirmed email belongs to one account only, enforced by the database itself (no race between two confirms).
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_verified_email ON users(email) WHERE email_verified = 1")
+        # One-time links (verify email, reset password). Like sessions, only the SHA-256 hash of the token is kept.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS email_tokens (
+                token_hash TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                purpose TEXT NOT NULL,
+                email TEXT NOT NULL,
+                expires_at TIMESTAMP NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+            );
+        """)
         # Only the SHA-256 hash of a session token is stored, never the token itself.
         conn.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
@@ -144,6 +163,85 @@ def delete_session(token_hash: str):
     conn = get_db_connection()
     with conn:
         conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+    conn.close()
+
+# ---------- Email and password reset (step 10a) ----------
+def set_email(username: str, email: str):
+    """Saves a new (not yet verified) email and cancels older unused verify links for this account."""
+    conn = get_db_connection()
+    with conn:
+        conn.execute("UPDATE users SET email = ?, email_verified = 0 WHERE username = ?", (email, username))
+        conn.execute("DELETE FROM email_tokens WHERE username = ? AND used = 0", (username,))   # verify AND reset links
+    conn.close()
+
+def get_email(username: str) -> Dict[str, Any]:
+    conn = get_db_connection()
+    row = conn.execute("SELECT email, email_verified FROM users WHERE username = ?", (username,)).fetchone()
+    conn.close()
+    return {"email": row["email"] if row else None, "verified": bool(row and row["email_verified"])}
+
+def find_verified_user(email: str) -> Optional[str]:
+    """The v2 account (with a password) whose VERIFIED email this is, or None."""
+    conn = get_db_connection()
+    row = conn.execute(
+        "SELECT username FROM users WHERE email = ? AND email_verified = 1 AND password_hash IS NOT NULL", (email,)
+    ).fetchone()
+    conn.close()
+    return row["username"] if row else None
+
+def store_email_token(token_hash: str, username: str, purpose: str, email: str, lifetime_seconds: int):
+    conn = get_db_connection()
+    with conn:
+        conn.execute("DELETE FROM email_tokens WHERE datetime(expires_at) <= datetime('now')")
+        conn.execute(
+            """INSERT INTO email_tokens (token_hash, username, purpose, email, expires_at)
+               VALUES (?, ?, ?, ?, datetime('now', ?))""",
+            (token_hash, username, purpose, email, f"+{int(lifetime_seconds)} seconds"),
+        )
+    conn.close()
+
+def use_email_token(token_hash: str, purpose: str) -> Optional[Dict[str, Any]]:
+    """Marks a valid token as used and returns {username, email}. Unknown, used or expired -> None.
+    The UPDATE only succeeds once (used = 0 in the WHERE), so two requests with the same link can't both win."""
+    conn = get_db_connection()
+    with conn:
+        cur = conn.execute(
+            """UPDATE email_tokens SET used = 1
+               WHERE token_hash = ? AND purpose = ? AND used = 0 AND datetime(expires_at) > datetime('now')""",
+            (token_hash, purpose),
+        )
+        row = None
+        if cur.rowcount == 1:
+            row = conn.execute("SELECT username, email FROM email_tokens WHERE token_hash = ?", (token_hash,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+def mark_email_verified(username: str, email: str) -> bool:
+    """Verifies the email if it is still this account's email and no other account has it verified."""
+    conn = get_db_connection()
+    with conn:
+        taken = conn.execute(
+            "SELECT 1 FROM users WHERE email = ? AND email_verified = 1 AND username != ?", (email, username)
+        ).fetchone()
+        if taken:
+            ok = False
+        else:
+            try:
+                ok = conn.execute(
+                    "UPDATE users SET email_verified = 1 WHERE username = ? AND email = ?", (username, email)
+                ).rowcount == 1
+            except sqlite3.IntegrityError:      # another account confirmed it at the same moment (unique index)
+                ok = False
+    conn.close()
+    return ok
+
+def reset_password(username: str, password_hash: str):
+    """New password hash; every session and every other unused reset link of the account is removed."""
+    conn = get_db_connection()
+    with conn:
+        conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (password_hash, username))
+        conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
+        conn.execute("DELETE FROM email_tokens WHERE username = ? AND purpose = 'reset' AND used = 0", (username,))
     conn.close()
 
 def ttl_to_expiry(ttl_seconds: Optional[int]) -> Optional[str]:

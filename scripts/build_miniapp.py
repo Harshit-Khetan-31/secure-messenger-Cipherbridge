@@ -40,6 +40,9 @@ def main():
     html = swap(html, '    <link rel="manifest" href="/v2/manifest.webmanifest">\n'
                       '    <meta name="theme-color" content="#2550c0">\n'
                       '    <link rel="apple-touch-icon" href="/v2/icons/icon-192.png">\n', "")
+    # Telegram accounts sign in through Telegram and have no password, so no "email for password reset" button (step 10a).
+    html = swap(html, '                <button class="icon-btn" id="emailBtn" aria-label="Email for password reset">'
+                      '<svg class="icon"><use href="#i-mail"/></svg></button>\n', "")
     html = swap(html, '<link rel="stylesheet" href="app.css">',
                 '<link rel="stylesheet" href="/v2/app.css">\n    <link rel="stylesheet" href="miniapp.css">')
     # Telegram's official Mini App script is the only external script allowed (see the telegram-miniapp skill).

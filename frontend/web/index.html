@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
     <title>Secure Messenger</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232550c0'/%3E%3Crect x='10' y='15' width='12' height='9' rx='2' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M12.5 15v-2.5a3.5 3.5 0 0 1 7 0V15' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
     <link rel="manifest" href="/v2/manifest.webmanifest">
@@ -25,6 +26,7 @@
         <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></symbol>
         <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
         <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/></symbol>
+        <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M4 7l8 6 8-6"/></symbol>
         <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/></symbol>
         <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></symbol>
         <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></symbol>
@@ -66,9 +68,42 @@
                         </div>
                         <div class="field-hint">At least 8 characters</div>
                     </div>
+                    <div class="field" id="emailField" hidden>
+                        <label for="email">Email (optional)</label>
+                        <input class="input" id="email" type="email" autocomplete="email" spellcheck="false" autocapitalize="none" placeholder="you@example.com">
+                        <div class="field-hint">Only for password resets. We send a link to confirm it.</div>
+                    </div>
                     <div class="banner banner-danger" id="formError" role="alert" hidden></div>
                     <button class="btn btn-primary btn-block" id="authSubmit" type="submit">Sign in</button>
+                    <button class="btn btn-quiet btn-block" id="forgotBtn" type="button">Forgot password?</button>
                     <p class="field-hint" id="cryptoStatus">Loading the encryption library…</p>
+                </form>
+
+                <form id="forgotForm" novalidate hidden>
+                    <p class="field-hint">Enter the email you confirmed for your account. If it belongs to an account, a reset link
+                        (valid 30 minutes, once) is on its way. Check your spam folder too.</p>
+                    <div class="field" id="forgotField">
+                        <label for="forgotEmail">Email</label>
+                        <input class="input" id="forgotEmail" type="email" autocomplete="email" spellcheck="false" autocapitalize="none">
+                        <div class="field-hint">The answer is the same whether or not the email has an account.</div>
+                    </div>
+                    <div class="banner banner-warn" id="forgotNote" role="status" hidden></div>
+                    <button class="btn btn-primary btn-block" id="forgotSubmit" type="submit">Send reset link</button>
+                    <button class="btn btn-quiet btn-block" id="forgotBack" type="button">Back to sign in</button>
+                </form>
+
+                <form id="resetForm" novalidate hidden>
+                    <p class="field-hint">Choose a new password. Every device signed in to this account is signed out.
+                        Your keys were locked with the old password, so this browser makes new keys after you sign in, and
+                        your contacts see that your security key changed.</p>
+                    <div class="field" id="resetField">
+                        <label for="resetPassword">New password</label>
+                        <input class="input" id="resetPassword" type="password" autocomplete="new-password">
+                        <div class="field-hint">At least 8 characters</div>
+                    </div>
+                    <div class="banner banner-danger" id="resetError" role="alert" hidden></div>
+                    <button class="btn btn-primary btn-block" id="resetSubmit" type="submit">Set new password</button>
+                    <button class="btn btn-quiet btn-block" id="resetBack" type="button">Back to sign in</button>
                 </form>
 
                 <ol class="steps" id="authSteps" hidden></ol>
@@ -97,6 +132,7 @@
                 <span class="avatar" id="meAvatar"></span>
                 <span class="me-name" id="meName"></span>
                 <button class="icon-btn" id="themeBtn" aria-label="Switch light or dark theme"><svg class="icon"><use href="#i-moon"/></svg></button>
+                <button class="icon-btn" id="emailBtn" aria-label="Email for password reset"><svg class="icon"><use href="#i-mail"/></svg></button>
                 <button class="icon-btn" id="logoutBtn" aria-label="Sign out"><svg class="icon"><use href="#i-logout"/></svg></button>
             </div>
             <div class="search">
@@ -192,6 +228,27 @@
     </dialog>
 
     <!-- Password check for sensitive messages -->
+    <dialog class="dialog" id="emailDialog">
+        <form class="dialog-body" id="emailForm" novalidate>
+            <h2>Email for password reset</h2>
+            <p id="emailState"></p>
+            <div class="field" id="emailEditField">
+                <label for="emailInput">Email</label>
+                <input class="input" type="email" id="emailInput" autocomplete="email" spellcheck="false" autocapitalize="none">
+                <div class="field-hint">We send a link to confirm it (check spam too). Only a confirmed email can reset your password.</div>
+            </div>
+            <div class="field" id="emailPassField">
+                <label for="emailPassword">Your password</label>
+                <input class="input" type="password" id="emailPassword" autocomplete="current-password">
+                <div class="field-hint">Needed so a stolen session can't move your account to someone else's email.</div>
+            </div>
+        </form>
+        <div class="dialog-actions">
+            <button class="btn btn-quiet" id="emailCancel">Close</button>
+            <button class="btn btn-primary" id="emailSave">Send confirmation link</button>
+        </div>
+    </dialog>
+
     <dialog class="dialog" id="passDialog">
         <form class="dialog-body" id="passForm">
             <h2>Enter your password</h2>

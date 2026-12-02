@@ -13,10 +13,10 @@ import secrets
 from typing import List, Optional
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from . import auth, database, telegram_auth
+from . import auth, database, mailer, telegram_auth
 from .auth import require_user
 from .telegram_auth import TELEGRAM_PREFIX
 
@@ -32,9 +32,22 @@ MAX_PAYLOAD_CHARS = 64 * 1024        # 64 KB envelope is plenty for a chat messa
 # v2 (secure)
 # ======================================================================
 
+EMAIL_PATTERN = r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$"   # a light check; the verify link is the real proof
+
 class AccountRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=50, pattern=r"^[a-z0-9_-]+$")
     password: str = Field(..., min_length=8, max_length=128)
+    email: Optional[str] = Field(default=None, max_length=254, pattern=EMAIL_PATTERN)
+
+class EmailRequest(BaseModel):
+    email: str = Field(..., max_length=254, pattern=EMAIL_PATTERN)
+
+class TokenRequest(BaseModel):
+    token: str = Field(..., min_length=20, max_length=100)
+
+class ResetRequest(BaseModel):
+    token: str = Field(..., min_length=20, max_length=100)
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=50)
@@ -53,7 +66,7 @@ class MessageSendRequest(BaseModel):
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-def register(req: AccountRequest, request: Request):
+def register(req: AccountRequest, request: Request, background: BackgroundTasks):
     """Creates an account with an Argon2id password hash and logs it in."""
     auth.register_limiter.hit(auth.client_ip(request))
     if auth.PUBLIC_MODE:
@@ -62,6 +75,8 @@ def register(req: AccountRequest, request: Request):
         raise HTTPException(status_code=400, detail="Names starting with tg_ are reserved for Telegram accounts")
     if not database.create_account(req.username, auth.hash_password(req.password)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is taken")
+    if req.email:
+        _start_email_verify(req.username, req.email, background)
     return auth.new_session(req.username)
 
 @router.post("/login")
@@ -82,6 +97,87 @@ def login(req: LoginRequest, request: Request):
 def logout(user: str = Depends(require_user), token: str = Depends(auth.bearer_token)):
     auth.end_session(token)
     return {"status": "ok"}
+
+# ---------- Email and password reset (step 10a) ----------
+# Tokens: secrets.token_urlsafe(32) (256 random bits) in the link, only the SHA-256 hash in the database, one use each.
+# Emails go out in a background task AFTER the answer, so "email exists" and "email unknown" answer equally fast.
+VERIFY_SECONDS = 24 * 60 * 60
+RESET_SECONDS = 30 * 60
+BAD_LINK = "This link is invalid or has expired"
+email_change_limiter = auth.RateLimiter(limit=5, window=3600)     # per account
+verify_mail_limiter = auth.RateLimiter(limit=3, window=3600)      # confirm emails per address (no mail-bombing via sign-ups)
+forgot_email_limiter = auth.RateLimiter(limit=3, window=3600)     # per email address (stops mail-bombing one inbox)
+forgot_total_limiter = auth.RateLimiter(limit=30, window=60)      # everyone together
+
+class EmailChangeRequest(BaseModel):
+    email: str = Field(..., max_length=254, pattern=EMAIL_PATTERN)
+    password: str = Field(..., min_length=1, max_length=128)
+
+def _norm_email(email: str) -> str:
+    return email.strip().lower()
+
+def _start_email_verify(username: str, email: str, background: BackgroundTasks):
+    email = _norm_email(email)
+    database.set_email(username, email)          # also cancels open confirm and reset links of this account
+    try:
+        verify_mail_limiter.hit(email)
+    except HTTPException:
+        return                                   # too many for this inbox: save the email, but send nothing (same answer)
+    token = secrets.token_urlsafe(32)
+    database.store_email_token(auth._hash_token(token), username, "verify", email, VERIFY_SECONDS)
+    background.add_task(mailer.send_verify, email, token)
+
+@router.get("/email")
+def get_email(user: str = Depends(require_user)):
+    return database.get_email(user)
+
+@router.post("/email")
+def set_email(req: EmailChangeRequest, background: BackgroundTasks, user: str = Depends(require_user)):
+    """Needs the current password: a stolen session alone must not be able to move the account to the thief's inbox.
+    Always the same answer: it never says whether another account already uses this email."""
+    if user.startswith(TELEGRAM_PREFIX):
+        raise HTTPException(status_code=400, detail="Telegram accounts sign in through Telegram and have no password to reset")
+    email_change_limiter.hit(user)
+    if not auth.check_login(user, req.password):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Wrong password")
+    old = database.get_email(user)
+    new = _norm_email(req.email)
+    _start_email_verify(user, new, background)
+    if old["email"] and old["verified"] and old["email"] != new:
+        background.add_task(mailer.send_email_changed, old["email"], user)   # warn the old confirmed inbox
+    return {"status": "sent"}
+
+@router.post("/email/verify")
+def verify_email(req: TokenRequest):
+    row = database.use_email_token(auth._hash_token(req.token), "verify")
+    if not row or not database.mark_email_verified(row["username"], row["email"]):
+        raise HTTPException(status_code=400, detail=BAD_LINK)
+    return {"status": "verified"}
+
+@router.post("/password/forgot")
+def forgot_password(req: EmailRequest, background: BackgroundTasks):
+    """Same answer, same speed, whether the email belongs to an account or not (no account discovery)."""
+    email = _norm_email(req.email)
+    forgot_total_limiter.hit("all")
+    forgot_email_limiter.hit(email)
+    background.add_task(_send_reset_if_account, email)   # the lookup too, so a known email isn't slower to answer
+    return {"status": "sent"}
+
+def _send_reset_if_account(email: str):
+    username = database.find_verified_user(email)
+    if username:
+        token = secrets.token_urlsafe(32)
+        database.store_email_token(auth._hash_token(token), username, "reset", email, RESET_SECONDS)
+        mailer.send_reset(email, token)
+
+@router.post("/password/reset")
+def reset_password(req: ResetRequest, background: BackgroundTasks):
+    row = database.use_email_token(auth._hash_token(req.token), "reset")
+    if not row:
+        raise HTTPException(status_code=400, detail=BAD_LINK)
+    database.reset_password(row["username"], auth.hash_password(req.new_password))   # also ends every session
+    background.add_task(mailer.send_password_changed, row["email"], row["username"])
+    return {"status": "reset"}
 
 @router.get("/users", response_model=List[str])
 def list_users(user: str = Depends(require_user)):

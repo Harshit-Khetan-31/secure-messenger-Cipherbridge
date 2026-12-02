@@ -27,7 +27,7 @@ channels, encrypted files and leak tracing, where the server stores only ciphert
 - **Installable app:** `/v2/` can be installed like an app (Chrome/Edge, or "Add to home screen" on a phone). Its
   service worker only shows an offline page and never stores code, API answers or keys.
 - **CipherBridge (Telegram):** the same v2 client as a Telegram Mini App, plus `🔒SM2:` sealed texts for any chat.
-- **Attack lab:** 16 attacks run against v1 and v2; latest run 16/16 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
+- **Attack lab:** 17 attacks run against v1 and v2; latest run 17/17 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
 
 ## 🧭 Architecture
 ```mermaid
@@ -174,10 +174,10 @@ python scripts/run_demo.py --no-telegram
 
 ### 3. Run the attack suite (second terminal)
 ```powershell
-python attacks\run_all_attacks.py    # expect 16/16 PASS
+python attacks\run_all_attacks.py    # expect 17/17 PASS
 ```
 ```bash
-python attacks/run_all_attacks.py    # expect 16/16 PASS
+python attacks/run_all_attacks.py    # expect 17/17 PASS
 ```
 
 ### 4. Optional: keep files in S3 (Floci, a local AWS emulator)
@@ -284,6 +284,9 @@ The same app runs publicly with a fixed address, so the Mini App no longer loses
 - **Check:** `python scripts\check_s3.py <file with the storage keys>` tests the bucket without printing a key. Restart the
   service and sign in again to prove the backup restores. If the start log says it could not read the backup bucket, the
   `[diag]` lines under it say which setting is wrong.
+- **Email (step 10a):** add `BREVO_API_KEY` and `MAIL_FROM` (the sender address you verified in Brevo) on Render for
+  confirmation and reset emails. On the laptop leave them out: emails are then written to `backend\data\outbox\` so the
+  attack suite can read the links (attack 17). Mails from a Gmail sender may land in spam.
 - **Limits:** the free plan sleeps after 15 minutes idle (first request ~1 minute). The laptop demo and the public site share
   one bot: `run_demo.py` moves the bot to the laptop, a Render restart moves it back. See limits 16-19 in
   [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
@@ -315,7 +318,7 @@ python attacks\run_all_attacks.py
 python attacks/run_all_attacks.py
 ```
 
-### Latest results (copied from [docs/RESULTS.md](docs/RESULTS.md), which the suite writes): 16/16 PASS
+### Latest results (copied from [docs/RESULTS.md](docs/RESULTS.md), which the suite writes): 17/17 PASS
 | Attack | v1 Expected | v1 Actual | v2 Expected | v2 Actual | Result |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | MITM swaps keys | succeeds silently | succeeds silently | key change detected | key change detected | **✅ PASS** |
@@ -334,6 +337,7 @@ python attacks/run_all_attacks.py
 | Trace a leaked copy | can't tell who leaked | can't tell who leaked | leaker identified | leaker identified | **✅ PASS** |
 | Server learns metadata | exact size and time | exact size and time | sizes padded, rough times | sizes padded, rough times | **✅ PASS** |
 | Attack the public site | v1 client and API open | v1 client and API open | v1, lab dump and fake webhook refused | v1, lab dump and fake webhook refused | **✅ PASS** |
+| Take over via reset link | account taken over | account taken over | takeover blocked | takeover blocked | **✅ PASS** |
 
 Detailed technical explanations are preserved in [docs/RESULTS.md](docs/RESULTS.md).
 
@@ -356,6 +360,7 @@ Detailed technical explanations are preserved in [docs/RESULTS.md](docs/RESULTS.
 | 14 | Trace a leaked copy (`test_leak_trace.py`) | every copy is identical | the invisible mark names whose copy leaked; a clean text accuses nobody |
 | 15 | Server learns metadata (`test_metadata.py`) | exact length and exact second stored | texts padded to 256 bytes, files to 64 KB, times rounded to the hour, no IP access log |
 | 16 | Attack the public site (`test_public_mode.py`) | v1 client, `/api/v1` and the lab dump answer anyone | with `PUBLIC_MODE=1`: v1, `/api/v1`, the dump and the API docs pages are 404, a fake Telegram webhook call is 401, and password guessing with fake addresses hits a per-username limit (429) |
+| 17 | Take over via reset link (`test_password_reset.py`) | v1 has no passwords: using a name is enough | same answer and speed for every email, 20 guessed links refused, used and expired (30 min) links refused, links ignore a fake Host header, only confirmed emails reset, an email confirmed on one account can't move to another, a reset ends every session |
 
 ---
 

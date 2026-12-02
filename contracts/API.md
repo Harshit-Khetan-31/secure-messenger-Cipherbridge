@@ -88,6 +88,28 @@ Channels live inside a workspace and have their own member list. Rules the serve
 
 v1 routes only work on v1 users (users with no password). If any username in the request, or the recipient of the message being deleted, is a v2 account, the answer is 404. Without this, `/api/v1` would be a back door around every v2 check.
 
+## Email and password reset (step 10a)
+Email is optional (the attack suite and Telegram accounts have none). One-time tokens are `secrets.token_urlsafe(32)`;
+the server stores only their SHA-256 hash, with a purpose, an expiry and a used flag. Links point to `APP_BASE_URL`
+(public mode: the `MINIAPP_URL` host), never to the request's `Host` header.
+
+| Method | Path | Auth | Body | Response |
+|---|---|---|---|---|
+| POST | `/api/register` | none | `{"username","password","email"?}` | as before; with `email`, a verify link is sent |
+| GET | `/api/email` | yes | none | 200 `{"email": str or null, "verified": bool}` |
+| POST | `/api/email` | yes **+ current password** | `{"email","password"}` (email max 254, one `@`) | 200 `{"status":"sent"}` (always the same, also if another account uses it; the old confirmed address gets a "your email was changed" notice) / 403 `Wrong password` / 400 for Telegram accounts / 422 / 429 (5 per hour per user) |
+| POST | `/api/email/verify` | none (the token is the proof) | `{"token"}` | 200 `{"status":"verified"}` / 400 `This link is invalid or has expired` (unknown, used, expired, or the email is verified on another account) |
+| POST | `/api/password/forgot` | none | `{"email"}` | 200 `{"status":"sent"}` **always the same, whether the email exists or not**; the email is sent after the answer, so timing doesn't tell either / 429 (3 per hour per email, 30 per minute in total) |
+| POST | `/api/password/reset` | none (the token is the proof) | `{"token","new_password"}` (8–128) | 200 `{"status":"reset"}`: new Argon2id hash, **every session of the account ended**, other reset links cancelled, a "your password was changed" email sent / 400 same text for unknown, used or expired / 422 |
+
+Verify links live 24 hours, reset links 30 minutes, and each works once. Only a **verified** email can receive a reset link.
+Links look like `/v2/#verify=<token>` and `/v2/#reset=<token>`: the part after `#` is never sent to a server, so tokens
+don't end up in access logs; the page removes it from the address bar at once and sets `no-referrer`. Changing the email
+cancels every open link of the account. At most 3 confirm emails per address per hour (more are silently not sent),
+250 emails per day in total, and a confirmed email can belong to one account only (unique index).
+On the laptop without `BREVO_API_KEY`, emails are written to `backend/data/outbox/` (git-ignored) for the attack tests;
+in public mode without a key no email is sent at all.
+
 ## Public deployment (step 9, `PUBLIC_MODE=1`)
 With `PUBLIC_MODE=1` (the internet server on Render) the whole `/api/v1/...` group and the `/v1/` page are **not served** (404),
 and `/api/dump/messages` is 404 even if `LAB_MODE=1`. The lab setup on the laptop is unchanged.

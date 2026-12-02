@@ -9,6 +9,15 @@ import * as chat from "./chat.js";
 import { PREFIX } from "./sm2.js";
 
 let mode = "login";
+// Step 10a: /v2/#verify=<token> and /v2/#reset=<token> come from emails. The part after '#' never reaches a server or its
+// logs. Take the token, then remove it from the address bar (and so from the browser history).
+const linkParams = new URLSearchParams(location.hash.slice(1));
+const verifyToken = linkParams.get("verify");
+const resetToken = linkParams.get("reset");
+if (verifyToken || resetToken) history.replaceState(null, "", location.pathname + location.search);
+// A link pasted into a tab that already shows /v2/ only changes the '#' part (no reload): start fresh so it is read.
+window.addEventListener("hashchange", () => { if (/^#(verify|reset)=/.test(location.hash)) location.reload(); });
+const EMAIL_RE = /^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$/;
 let signedInAs = null;
 
 // One active tab per account. Each tab keeps its own copy of the vault in memory; two tabs writing
@@ -63,6 +72,8 @@ $("authTabs").addEventListener("click", (e) => {
     $("authTitle").textContent = mode === "login" ? "Sign in" : "Create your account";
     $("authSubmit").textContent = mode === "login" ? "Sign in" : "Create account";
     $("password").autocomplete = mode === "login" ? "current-password" : "new-password";
+    $("emailField").hidden = mode === "login";
+    $("forgotBtn").hidden = mode !== "login";
     setFormError("");
 });
 $("showPass").addEventListener("click", () => {
@@ -71,7 +82,7 @@ $("showPass").addEventListener("click", () => {
     $("showPass").querySelector("use").setAttribute("href", shown ? "#i-eye" : "#i-eye-off");
     $("showPass").setAttribute("aria-label", shown ? "Show password" : "Hide password");
 });
-for (const f of [$("userField"), $("passField")]) f.dataset.hint = f.querySelector(".field-hint").textContent;
+for (const f of [$("userField"), $("passField"), $("emailField"), $("forgotField"), $("resetField"), $("emailEditField"), $("emailPassField")]) f.dataset.hint = f.querySelector(".field-hint").textContent;
 function setFieldError(field, msg) {
     field.classList.toggle("has-error", !!msg);
     field.querySelector(".field-hint").textContent = msg || field.dataset.hint;
@@ -123,8 +134,10 @@ async function publishKeys(keys) {
     if (!resp.ok) throw new Error("Couldn't publish your public keys: " + (await readError(resp)));
 }
 
-async function authenticate(path, username, password) {
-    const resp = await api(path, { method: "POST", body: JSON.stringify({ username, password }) });
+async function authenticate(path, username, password, email) {
+    const body = { username, password };
+    if (email) body.email = email;
+    const resp = await api(path, { method: "POST", body: JSON.stringify(body) });
     if (!resp.ok) throw new Error(await readError(resp));
     const session = await resp.json();
     if (!session.token) throw new Error("The server didn't return a session. Restart it and try again.");
@@ -132,10 +145,10 @@ async function authenticate(path, username, password) {
     return session.username;
 }
 
-async function signUp(username, password) {
+async function signUp(username, password, email) {
     let keys;
     return runSteps([
-        ["Creating your account", () => authenticate("/api/register", username, password)],
+        ["Creating your account", () => authenticate("/api/register", username, password, email)],
         ["Generating keys in this browser", () => { keys = Crypto.generateUserKeys(); }],
         ["Locking them with your password", () => vault.create(username, password, keys)],
         ["Publishing your public keys", () => publishKeys(keys)],
@@ -188,12 +201,15 @@ $("authForm").addEventListener("submit", async (e) => {
     if (mode === "register" && password.length < 8) { setFieldError($("passField"), "Password needs at least 8 characters"); ok = false; }
     else if (!password) { setFieldError($("passField"), "Enter your password"); ok = false; }
     else setFieldError($("passField"));
+    const email = mode === "register" ? $("email").value.trim().toLowerCase() : "";
+    if (email && !EMAIL_RE.test(email)) { setFieldError($("emailField"), "That doesn't look like an email address"); ok = false; }
+    else if (mode === "register") setFieldError($("emailField"));
     if (!ok) return;
 
     $("authSubmit").disabled = true;
     try {
         await Crypto.init();
-        const keys = mode === "register" ? await signUp(username, password) : await signIn(username, password);
+        const keys = mode === "register" ? await signUp(username, password, email) : await signIn(username, password);
         $("password").value = "";
         resetForm();
         signedInAs = username;
@@ -201,7 +217,9 @@ $("authForm").addEventListener("submit", async (e) => {
         vault.whenConflict(() => signOutLocal(OTHER_TAB_MESSAGE, { save: false }));
         show("appScreen");
         chat.start(username, keys);
-        toast(mode === "register" ? "Account created. Your keys are locked on this device." : "Signed in as " + username);
+        toast(mode === "register"
+            ? (email ? "Account created. Check your email (and spam) for the confirmation link." : "Account created. Your keys are locked on this device.")
+            : "Signed in as " + username);
         // A link like /v2/?m=<sealed message> opens that 🔒SM2 message straight after sign-in.
         const pending = new URLSearchParams(location.search).get("m");
         if (pending) chat.promptOpen(PREFIX + pending);
@@ -210,6 +228,111 @@ $("authForm").addEventListener("submit", async (e) => {
         vault.lock();
         resetForm();
         setFormError(err.message);
+    }
+});
+
+// ---------- forgot / reset password, confirm email (step 10a) ----------
+function showAuthPanel(which) {          // "login" | "forgot" | "reset"
+    $("authForm").hidden = which !== "login";
+    $("forgotForm").hidden = which !== "forgot";
+    $("resetForm").hidden = which !== "reset";
+    $("authTabs").hidden = which !== "login";
+    $("authTitle").textContent = which === "forgot" ? "Reset your password" : which === "reset" ? "Choose a new password"
+        : (mode === "login" ? "Sign in" : "Create your account");
+}
+$("forgotBtn").addEventListener("click", () => { $("forgotNote").hidden = true; showAuthPanel("forgot"); $("forgotEmail").focus(); });
+$("forgotBack").addEventListener("click", () => showAuthPanel("login"));
+$("resetBack").addEventListener("click", () => showAuthPanel("login"));
+
+$("forgotForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = $("forgotEmail").value.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) { setFieldError($("forgotField"), "Enter the email of your account"); return; }
+    setFieldError($("forgotField"));
+    $("forgotSubmit").disabled = true;
+    try {
+        const resp = await api("/api/password/forgot", { method: "POST", body: JSON.stringify({ email }) });
+        $("forgotNote").textContent = resp.ok
+            ? "If this email belongs to an account, a reset link is on its way. It works once, for 30 minutes. Check your spam folder."
+            : await readError(resp);
+        $("forgotNote").hidden = false;
+    } catch (err) {
+        $("forgotNote").textContent = "The server can't be reached. Try again.";
+        $("forgotNote").hidden = false;
+    } finally {
+        $("forgotSubmit").disabled = false;
+    }
+});
+
+$("resetForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pw = $("resetPassword").value;
+    if (pw.length < 8) { setFieldError($("resetField"), "Password needs at least 8 characters"); return; }
+    setFieldError($("resetField"));
+    $("resetError").hidden = true;
+    $("resetSubmit").disabled = true;
+    try {
+        const resp = await api("/api/password/reset", { method: "POST", body: JSON.stringify({ token: resetToken, new_password: pw }) });
+        if (!resp.ok) throw new Error(await readError(resp));
+        $("resetPassword").value = "";
+        showAuthPanel("login");
+        toast("Password changed and every device signed out. Sign in with your new password.");
+    } catch (err) {
+        $("resetError").textContent = err.message;
+        $("resetError").hidden = false;
+    } finally {
+        $("resetSubmit").disabled = false;
+    }
+});
+
+if (resetToken) showAuthPanel("reset");
+if (verifyToken) {
+    api("/api/email/verify", { method: "POST", body: JSON.stringify({ token: verifyToken }) })
+        .then(async (resp) => toast(resp.ok ? "Email confirmed. You can now reset your password with it." : await readError(resp), resp.ok ? undefined : "danger"))
+        .catch(() => toast("The server can't be reached. Open the link again.", "danger"));
+}
+
+// Email for an existing account (the envelope button next to the theme switch).
+$("emailBtn").addEventListener("click", async () => {
+    $("emailState").textContent = "Loading…";
+    $("emailInput").value = "";
+    $("emailPassword").value = "";
+    setFieldError($("emailEditField"));
+    setFieldError($("emailPassField"));
+    $("emailDialog").showModal();
+    try {
+        const resp = await api("/api/email");
+        const info = resp.ok ? await resp.json() : null;
+        $("emailState").textContent = !info ? "Couldn't load your email." : !info.email
+            ? "No email yet. Without one, a forgotten password can't be reset."
+            : info.verified ? "Confirmed: " + info.email : "Waiting for confirmation: " + info.email + ". Open the link we sent (check spam).";
+    } catch (e) {
+        $("emailState").textContent = "Couldn't load your email.";
+    }
+});
+$("emailCancel").addEventListener("click", () => $("emailDialog").close());
+$("emailSave").addEventListener("click", async () => {
+    const email = $("emailInput").value.trim().toLowerCase();
+    const password = $("emailPassword").value;
+    if (!EMAIL_RE.test(email)) { setFieldError($("emailEditField"), "That doesn't look like an email address"); return; }
+    setFieldError($("emailEditField"));
+    if (!password) { setFieldError($("emailPassField"), "Enter your password"); return; }
+    setFieldError($("emailPassField"));
+    $("emailSave").disabled = true;
+    try {
+        const resp = await api("/api/email", { method: "POST", body: JSON.stringify({ email, password }) });
+        if (!resp.ok) {
+            const msg = await readError(resp);
+            if (resp.status === 403) { setFieldError($("emailPassField"), msg); return; }
+            throw new Error(msg);
+        }
+        $("emailPassword").value = "";
+        $("emailDialog").close();
+        toast("Confirmation link sent to " + email + ". Check spam too.");
+    } catch (err) {
+        setFieldError($("emailEditField"), err.message);
+    } finally {
+        $("emailSave").disabled = false;
     }
 });
 

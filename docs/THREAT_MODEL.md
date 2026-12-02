@@ -132,3 +132,14 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
     never read any (the bot has no keys and only sees ciphertext).
 19. **One bot, one place.** The laptop demo (polling) and the public site (webhook) share one Telegram bot: running
     `run_demo.py` switches the bot to the laptop, and restarting the Render service switches it back.
+20. **Email and password reset (step 10a).** Email addresses are stored readable, because the server has to send to
+    them; a database thief learns them (and which account each belongs to). Emails go through Brevo, which sees the
+    address, the time and the link. Whoever controls a user's **confirmed email inbox** can reset that account's
+    password: the reset flow is exactly as strong as the email account. A reset cannot unlock the old keys (they were
+    locked with the old password on the device), so the account gets new keys and contacts see "key changed"; that
+    warning is the signal that someone may have taken an account over. A recovery phrase that keeps the keys is step 10b.
+    Reset emails sent from a free address (Gmail) may land in spam until the project has its own domain.
+    Changing the email needs the current password and warns the old confirmed inbox, so a stolen session alone can't
+    move an account to a thief's inbox. Limits live in memory (reset on restart); one flood of "forgot password"
+    requests can make everyone wait a minute (30 per minute in total).
+
