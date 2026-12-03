@@ -112,10 +112,16 @@ with sync_playwright() as p:
     a.locator("#bannerSlot button", has_text="Review").click()
     a.click("#safetyConfirm")
     expect(a.locator("#trustChip")).to_have_text("Not verified")
+    # Only Bob's OLD browser polls now (the new one is away for a moment). A message locked to the new keys is unreadable
+    # to it: it must NOT call that tampering and delete it from the server. It signs itself out and leaves the message.
+    b2.goto("about:blank")
     send(a, "Welcome back on your new browser.")
+    expect(b.locator("#authScreen")).to_be_visible(timeout=15000)
+    expect(b.locator(".toast", has_text="Another browser signed in")).to_be_visible(timeout=5000)
+    login(b2, B, PW_B)                    # the new browser comes back (its vault unlocks) and gets the waiting message
     b2.locator(".chat-item", has_text=A).click(timeout=10000)
     expect(b2.locator(".msg.in .bubble", has_text="Welcome back")).to_be_visible(timeout=10000)
-    print("8 accepted new key, delivery works again")
+    print("8 accepted new key; the old browser signed out and left the message for the new one")
 
     # phone width
     a.set_viewport_size({"width": 390, "height": 780})

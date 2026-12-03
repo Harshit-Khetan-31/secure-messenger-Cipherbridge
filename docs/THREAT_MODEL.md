@@ -103,6 +103,9 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
 8. **XSS check is a code scan**, not a run in a real browser. It proves there is no HTML sink in our code today; a
    Content-Security-Policy header would be a second line of defense (future work).
 9. **Keys live in one browser.** Signing in on another browser creates new keys, and contacts see "key changed".
+   The older browser notices when it receives a message it can't read (the server now lists other keys for the account), signs
+   itself out and leaves that message on the server for the browser that holds the new keys, instead of deleting it as "tampered".
+   Workspace channel messages are not covered by this check yet.
 10. **The workspace key isn't changed when a member is removed.** They keep that key and the names they already saw.
     They get no new messages (the server locks them out and apps stop encrypting for them). Changing the key would
     need every name re-encrypted, which needs a rename route (future work).

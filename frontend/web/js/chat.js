@@ -20,6 +20,7 @@ let liveSecrets = {};             // name -> [card elements still on screen this
 let pollTimer = null;
 let ticks = 0;
 let polling = false;
+let takenOverSignalled = false;   // tell the app only once that another browser took this account over
 let usersCache = { at: 0, list: [] };
 let shareHandler = null;          // set by the Telegram Mini App: shares a 🔒SM2 string into a Telegram chat
 
@@ -31,6 +32,7 @@ export function setShareHandler(fn) { shareHandler = fn; }
 export function start(username, keys) {
     me = username;
     myKeys = keys;
+    takenOverSignalled = false;
     current = null;
     peers = {};
     liveSecrets = {};
@@ -524,6 +526,7 @@ async function poll() {
         setLive(true);
         const { messages } = await resp.json();
         for (const m of messages) {
+            if (!me) break;                       // signed out while we were working through the list
             const id = m.id + "@" + m.created_at;
             if (vault.isProcessed(id)) continue;
             await handleIncoming(m, id);
@@ -551,7 +554,28 @@ function done(m, id) {
     if (vault.flush()) deleteFromServer(m);
 }
 
+// When Bob signs in on a NEW browser, that browser publishes new keys and Alice's next message is locked to them. Bob's OLD
+// browser, if still open, can't read it: it must not call that a tamper failure and delete it from the server, because the
+// new browser would then never get it. Before dropping an unreadable message, ask the server which keys are published for
+// this account; if they are not ours, another browser took over: stop here and leave the message where it is.
+async function takenOverByAnotherBrowser() {
+    try {
+        const r = await api(`/api/keys/${encodeURIComponent(me)}`);
+        if (!r.ok) return false;
+        const published = await r.json();
+        if (published.identity_pubkey === myKeys.identity.publicKeyB64) return false;
+    } catch (e) {
+        return false;
+    }
+    if (!takenOverSignalled) {
+        takenOverSignalled = true;
+        window.dispatchEvent(new CustomEvent("sm-taken-over"));
+    }
+    return true;
+}
+
 async function handleIncoming(m, id) {
+    if (!me) return;
     const sender = m.sender; // set by the server from the sender's session, so it can't be faked
     let env;
     try { env = JSON.parse(m.payload); } catch (e) { env = null; }
@@ -607,6 +631,7 @@ async function handleIncoming(m, id) {
             plaintext = Crypto.decryptEnvelope(p.bundle.identity_pubkey, messageKey, env.nonce, env.ciphertext, header, env.signature);
         } catch (e) {
             Crypto.scrub(messageKey);
+            if (await takenOverByAnotherBrowser()) return;      // not ours to delete (see above)
             addNotice(sender, "A message from " + sender + " failed its tamper check and was dropped.");
             return done(m, id);
         }
@@ -623,6 +648,7 @@ async function handleIncoming(m, id) {
     try {
         plaintext = Crypto.decryptEnvelope(p.bundle.identity_pubkey, messageKey, env.nonce, env.ciphertext, header, env.signature);
     } catch (e) {
+        if (await takenOverByAnotherBrowser()) return;          // not ours to delete (see above)
         addNotice(sender, "A message from " + sender + " failed its tamper check and was dropped.");
         return done(m, id);
     } finally {

@@ -494,6 +494,8 @@ $("logoutBtn").addEventListener("click", async () => {
     signOutLocal("Signed out. Your keys stay locked on this device.");
 });
 whenUnauthorized(() => signOutLocal("Your session ended. Sign in again."));
+window.addEventListener("sm-taken-over", () => signOutLocal("Another browser signed in to this account and now holds its keys, "
+    + "so this one signed out and kept your waiting messages for it. Sign in again here to take the account back (contacts will see a key change)."));
 
 // ---------- boot ----------
 // Installable app (step 11.6): the service worker only shows an offline page; it never stores code, keys or messages.

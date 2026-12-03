@@ -277,5 +277,6 @@ $("logoutBtn").addEventListener("click", async () => {
     location.reload();
 });
 whenUnauthorized(() => { if (signedInAs) lockAndRestart("Your session ended. Opening again."); });
+window.addEventListener("sm-taken-over", () => { if (signedInAs) lockAndRestart("Another device now holds this account's keys, so it was locked here. Open again to take it back."); });
 
 boot();

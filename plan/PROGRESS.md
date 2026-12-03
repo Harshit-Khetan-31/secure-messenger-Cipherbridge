@@ -222,3 +222,13 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   PROJECT-CONTEXT, API-NOTES (verified vendor facts), new ARCHITECTURE.md (Mermaid), screenshots README counts -> 18.
   Checked against the code by Claude; Brevo key wording softened (not verified that it is restricted). 18/18 PASS.
   Clean-clone dry run: see the entry below once finished.
+- 2026-12-04 FINAL PASS findings: (1) clean-clone dry run from START-HERE with a fresh venv: suite 18/18 PASS, recovery/reset/
+  workspace/pwa browser tests pass. (2) The 1:1 browser test failed 5 of 8 runs, before step 10 too (commit 6664bdf: 3 of 8):
+  a REAL multi-device bug, not only a test quirk: when Bob signs in on a new browser, his OLD browser (still open) polls the
+  same inbox, can't open a message locked to the new keys, calls it a tamper failure and DELETES it from the server, so the
+  new browser may never get it. Fix (chat.js `takenOverByAnotherBrowser`): before dropping an unreadable 1:1 message, ask the
+  server which keys are published for the account; if they aren't ours, sign this browser out (event `sm-taken-over`, handled
+  in web app.js and the Mini App) and leave the message. The test now sends while only the old browser polls: fails without
+  the fix (2/2), passes with it (8/8). Suite 18/18 PASS, all 5 browser tests pass on a fresh server. Not covered: workspace
+  channel messages (documented in THREAT_MODEL limit 9). Leftover: the dry-run server from the clone may still run on port 8000
+  (Claude's command to stop it was denied): close it before the next run (or `Get-NetTCPConnection -LocalPort 8000`).
