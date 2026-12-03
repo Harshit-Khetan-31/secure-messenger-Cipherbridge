@@ -137,7 +137,7 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
     address, the time and the link. Whoever controls a user's **confirmed email inbox** can reset that account's
     password: the reset flow is exactly as strong as the email account. A reset cannot unlock the old keys (they were
     locked with the old password on the device), so the account gets new keys and contacts see "key changed"; that
-    warning is the signal that someone may have taken an account over. A recovery phrase that keeps the keys is step 10b.
+    warning is the signal that someone may have taken an account over. A recovery phrase that keeps the keys is step 10b (limit 21).
     Reset emails sent from a free address (Gmail) may land in spam until the project has its own domain.
     Changing the email needs the current password and warns the old confirmed inbox, so a stolen session alone can't
     move an account to a thief's inbox. Limits live in memory (reset on restart); one flood of "forgot password"

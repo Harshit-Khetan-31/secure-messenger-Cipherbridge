@@ -5,7 +5,11 @@ A cybersecurity skill lab and proof-of-concept secure messenger demonstrating en
 The system compares a **deliberately insecure baseline (Client v1)** against a **hardened cryptographic client (Client v2)** and provides automated Python attack scripts proving how each holds up under active adversarial attacks.
 
 Step 11 adds a **Campus Secure Workspace**: an end-to-end encrypted team chat (think "Slack for an exam cell") with
-channels, encrypted files and leak tracing, where the server stores only ciphertext.
+channels, encrypted files and leak tracing, where the server stores only ciphertext. Steps 9 and 10 put the app on the
+internet and add email password reset and a recovery phrase for the keys.
+
+**Live site:** https://secure-messenger-cipherbridge.onrender.com/v2/ (free plan: the first request after 15 idle minutes takes about a minute).
+v1 and the lab pages are switched off there, so the attack suite and the v1 demo run on the laptop.
 
 ---
 
@@ -27,6 +31,11 @@ channels, encrypted files and leak tracing, where the server stores only ciphert
 - **Installable app:** `/v2/` can be installed like an app (Chrome/Edge, or "Add to home screen" on a phone). Its
   service worker only shows an offline page and never stores code, API answers or keys.
 - **CipherBridge (Telegram):** the same v2 client as a Telegram Mini App, plus `🔒SM2:` sealed texts for any chat.
+- **Email, password reset and recovery phrase (step 10):** optional email with a confirm link (24 h) and a "Forgot password?"
+  link (30 min, once, confirmed emails only; a reset ends every session). An 8-word recovery phrase locks a copy of the keys
+  that the server cannot open, so after a reset the same keys come back and contacts see no "key changed" (attacks 17 and 18).
+  Only the keys are recovered, not chat history. Whoever has the words has the keys. Telegram accounts get neither.
+- **Public deployment (step 9):** Render + Litestream + Neon Object Storage, Telegram bot on a webhook (attack 16).
 - **Attack lab:** 18 attacks run against v1 and v2; latest run 18/18 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
 
 ## 🧭 Architecture
@@ -41,10 +50,14 @@ flowchart LR
     TG -- "ciphertext + session token" --> API
     V1 -- "plaintext, no login (attack target)" --> API
     API --> DB[("SQLite: password and token hashes, public keys, ciphertext, signed member lists")]
-    API --> FS[("File storage: local disk or S3 (Floci / AWS), ciphertext only")]
+    API --> FS[("File storage: local disk, S3 (Floci), or Neon Object Storage on the live site; ciphertext only")]
     TG -- "🔒SM2 text only" --> TGS["Telegram servers and bot"]
+    API -- "confirm / reset links" --> MAIL["Brevo email API (laptop: outbox folder)"]
+    TGS -- "live site: webhook with secret header" --> API
+    API -. "live site: Litestream backup and restore" .-> FS
     ATK["attacks/run_all_attacks.py"] -. "same attacks on v1 and v2" .-> API
 ```
+Live site vs laptop, with Render, Neon, Brevo and the webhook drawn out: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
@@ -76,7 +89,7 @@ Most modern messaging applications protect data in transit (via TLS) and end-to-
 ---
 
 ## 🥋 Threat Model & Security Design
-The full table (16 adversaries, each linked to the test that checks it) is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+The full table (each adversary linked to the test that checks it) is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 | Adversary | What they try | Defense in v2 |
 | :--- | :--- | :--- |
@@ -137,8 +150,8 @@ secure_messenger/
 │   ├── web/                    # /v2/: hardened client; js/ = app, chat, vault, api, dom, sm2, workspace;
 │   │                           #       manifest.webmanifest + sw.js + offline.html (installable app)
 │   └── telegram-miniapp/       # /tg/: the v2 client signed in through Telegram (index.html is generated)
-├── attacks/                    # 15 attack modules + run_all_attacks.py (see the table below)
-├── docs/                       # THREAT_MODEL, PROTOCOL, RESULTS, REPORT, DEMO, VIVA
+├── attacks/                    # 18 attack modules + run_all_attacks.py (see the table below)
+├── docs/                       # THREAT_MODEL, PROTOCOL, ARCHITECTURE, RESULTS, REPORT, DEMO, VIVA, API-NOTES, PROJECT-CONTEXT
 ├── contracts/                  # API.md: the frontend/backend contract
 ├── scripts/                    # run_demo.py, demo_seed.py, build_miniapp.py, check.ps1 / check.sh
 ├── secrets/                    # git-ignored except .env.example and README.md
@@ -251,7 +264,7 @@ CipherBridge is the v2 messenger inside Telegram. Write a message, tap **Seal fo
 
 1. **Create the bot.** In Telegram, open @BotFather, send `/newbot`, pick a name and a username ending in `bot`.
    Copy the token it gives you. Also send `/setinline`, tap your bot (or type its name with `@`), and type `Seal a message`.
-2. **Install cloudflared** (gives the laptop a public https address; Telegram only opens https pages):
+2. **Install cloudflared** (laptop demo only: gives the laptop a public https address, because Telegram only opens https pages. The live site already has one):
    `winget install --id Cloudflare.cloudflared`, then open a new terminal.
 3. **Put the token in `secrets\.env`** (`copy secrets\.env.example secrets\.env`, then `notepad secrets\.env`):
    `TELEGRAM_BOT_TOKEN=<token from BotFather>`. Never commit or share this file.
@@ -374,13 +387,15 @@ Full list in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md#5-known-limits-honest-b
 4. **Metadata is reduced, not hidden.** Our server (and Telegram, for 🔒SM2 texts) sees who talks to whom and who is in a channel. Padding hides the exact size but not the size bucket; times are rounded to the hour, except that a timer message keeps an exact delete time (`expires_at`); the server sees IP addresses while handling requests, it just doesn't log them.
 5. **Workspace limits.** The workspace key isn't changed when a member is removed: they keep that key and the names they already saw (they get no new messages). A hacked server can freeze or withhold member lists and messages (it can't forge a list), and it sees who is in which channel. Channel keys are the same in both directions of a pair (random nonces keep this safe).
 6. **Leak tracing is evidence, not proof.** Retyping the text or an app that strips invisible characters removes the mark; every member holds the key that makes marks. Only images get a visible name stamp; other files download as plain bytes with no mark.
-7. **Demo transport.** Locally it is plain http; through the tunnel Cloudflare is in the path. A public deployment needs HTTPS end to end.
+7. **Transport and hosting.** Locally it is plain http, and through the tunnel Cloudflare is in the path. The live site uses https, but Render, Neon and Brevo can see metadata (Brevo also the reset links). The free plan sleeps and a crash can lose about the last second of database changes.
+8. **Email reset and recovery phrase.** Whoever controls your confirmed email inbox can reset your password (not open old messages without the 8 words). Whoever has the 8 words has the keys; lose the words and the password and the keys are gone. Only keys are recovered, not history; a stolen session can replace the stored copy; the server can withhold it. Telegram accounts have neither feature.
+9. **Public rate limits.** The visitor address can't be trusted behind Render's proxy (a live test showed 8 wrong logins never limited), so logins are limited per username (10 a minute) and sign-ups 60 a minute in total: someone can slow down a victim's sign-in for a minute.
 
 ---
 
 ## 🔮 Future Work
 
-(Per-member invisible marks, once listed here, are now built: attack 14.)
+(Built since this list was first written: per-member invisible marks (attack 14), public deployment, email reset and a recovery phrase (attacks 16 to 18).)
 
 1. **Double-Ratchet Key Agreement**:
    - Upgrading from per-message keys (one shared secret + counter) to the full Signal Double-Ratchet protocol (combining asymmetric DH ratchet with symmetric KDF chains), so a key stolen today doesn't open old messages and the chat recovers after a leak.
@@ -390,3 +405,6 @@ Full list in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md#5-known-limits-honest-b
    - Make a new workspace key when a member is removed and hand it only to the people who stay (names then need re-encrypting, which needs a rename route); also per-direction channel keys.
 4. **Sealed sender**:
    - Hide who sent a message from the server. Tried as step 11.5 and skipped on purpose: it needs a send route without a login (against our rule that the sender always comes from the session), and the server would still see the logged-in browser, the IP address and the time.
+5. **Our own domain for email**, so reset mails stop landing in spam.
+6. **Recovery for Telegram accounts** (today a lost PIN means new keys).
+7. **WhatsApp Web extension** (or an Android keyboard) that seals text before the app sees it, and **group chats** beyond workspace channels.

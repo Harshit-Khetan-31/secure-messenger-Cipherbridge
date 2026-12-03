@@ -42,7 +42,8 @@ Details and packet formats: [PROTOCOL.md](PROTOCOL.md).
   hash keeps the timing the same.
 - Login returns a random 32-byte token. The database stores only its **SHA-256 hash** and an expiry (24 h).
 - Every v2 route takes the user from the token, never from the request body, and checks that the user owns what they touch.
-- Login is limited to 5 tries per minute per IP and username (HTTP 429).
+- Login is limited to 5 tries per minute per IP and username (HTTP 429). On the public site the visitor's address can't be
+  trusted, so logins are limited per username instead (section 8.4).
 
 ### 3.3 Keys on the device
 The v2 client keeps a "vault" in browser storage: private keys, the identity key first seen for each contact,
@@ -72,8 +73,9 @@ Aadhaar-like numbers, API keys) switches sensitive mode on by itself.
   text, which is why sealing happens inside the Mini App.
 
 ## 4. Attacks and results
-Fifteen attack modules in `attacks/` run each attack against v1 and v2 (`python attacks\run_all_attacks.py`).
-Latest run (also in [RESULTS.md](RESULTS.md)): **18/18 PASS**. Attacks 11–15 belong to the workspace extension (section 7).
+Eighteen attack modules in `attacks/` run each attack against v1 and v2 (`python attacks\run_all_attacks.py`).
+Latest run (also in [RESULTS.md](RESULTS.md)): **18/18 PASS**. Attacks 11–15 belong to the workspace extension (section 7),
+attacks 16–18 to public deployment, password reset and recovery (section 8).
 
 | Attack | v1 result | v2 result |
 | :--- | :--- | :--- |
@@ -92,6 +94,9 @@ Latest run (also in [RESULTS.md](RESULTS.md)): **18/18 PASS**. Attacks 11–15 b
 | Steal stored files | plaintext readable | only ciphertext, tamper caught |
 | Trace a leaked copy | can't tell who leaked | leaker identified |
 | Server learns metadata | exact size and time | sizes padded, rough times |
+| Attack the public site | v1 client and API open | v1, lab dump and fake webhook refused |
+| Take over via reset link | account taken over | takeover blocked |
+| Steal the recovery copy | plaintext readable | recovery copy protected |
 
 How we know the tests are real:
 - Each test must see v1 fail *and* v2 hold; a test that only checks v2 could pass for the wrong reason.
@@ -110,7 +115,8 @@ Full list: [THREAT_MODEL.md, section 5](THREAT_MODEL.md#5-known-limits-honest-bo
 3. **Recipients can keep a copy:** expiry and view-once are enforced by the recipient's app; screenshots always work.
 4. **Metadata:** the server and Telegram see who talks to whom and roughly when. Since step 11.4 sizes are padded
    and times rounded (section 7), which reduces this but doesn't remove it.
-5. **Demo setup:** plain http on the laptop, a Cloudflare quick tunnel for the phone, rate limits in memory.
+5. **Hosting and demo setup:** on the laptop it is plain http (and a Cloudflare quick tunnel for the phone); on the live site
+   Render and Neon can see metadata, and rate limits are in memory (section 8.6).
 6. **XSS check** is a code scan plus server checks, not an attack run in a real browser.
 7. **One device per account:** keys live in one browser; another browser means new keys and a key-change warning.
 
@@ -120,8 +126,7 @@ Full list: [THREAT_MODEL.md, section 5](THREAT_MODEL.md#5-known-limits-honest-bo
    chat it was started from.
 3. **Seal in any app:** an Android keyboard or a browser extension (WhatsApp Web, Telegram Web) that encrypts before the
    app sees the text.
-4. **Public deployment:** an always-on host with HTTPS end to end, a database with backups, the bot in webhook mode,
-   v1 and lab endpoints switched off, and a Content-Security-Policy header.
+4. **Content-Security-Policy header** and Subresource Integrity (the public deployment itself is done: section 8).
 5. **Multi-device:** move keys to a second device safely (for example with a QR code).
 6. **Post-quantum key agreement** (hybrid X25519 + ML-KEM-768) and **sealed sender** to hide who sent a message from
    the server (see 7.6 for why it was skipped in step 11).
@@ -200,3 +205,91 @@ Full list: [THREAT_MODEL.md, section 5](THREAT_MODEL.md#5-known-limits-honest-bo
    address and the time, so it would hide little.
 3. Per-direction keys, **Double Ratchet** and a **post-quantum hybrid** (X25519 + ML-KEM-768) for channels too.
 4. Real AWS S3 at the public launch (only the endpoint and credentials change), and a delete route that also removes stored files.
+
+## 8. Public deployment, email reset and recovery phrase (steps 9 and 10)
+
+### 8.1 Problem
+A demo that needs a laptop, a tunnel whose address changes (so the Mini App asks for a new PIN every time) and plain http
+is not a product. And a messenger whose keys live only in one browser has a hard edge: a forgotten password means a lost
+account. We wanted a fixed https address, a database that survives restarts, a password reset that does not give an
+attacker an easy way in, and a way to keep the keys through a reset without trusting the server with them.
+
+### 8.2 Deployment architecture (step 9, live since 2026-12-03)
+Diagram: [ARCHITECTURE.md](ARCHITECTURE.md). Live site: https://secure-messenger-cipherbridge.onrender.com
+- **Render** (free web service) builds the repo's `Dockerfile`. The container runs as a normal (non-root) user.
+- **`PUBLIC_MODE=1`** removes everything that is only there for the lab: v1 (`/v1/`, `/api/v1`), the lab database dump and
+  the `/docs` and `/openapi.json` pages all answer 404 (attack 16).
+- **Telegram bot on a webhook** (`/api/tg/webhook`): Telegram calls us with a secret header (`X-Telegram-Bot-Api-Secret-Token`,
+  32+ characters, compared in constant time); without it the route answers 401. The laptop demo (polling) and the public
+  site (webhook) share one bot, so only one of them has the bot at a time.
+- **SQLite + Litestream (v0.5.19, checksum-pinned):** Render's free disk is wiped on every restart, so Litestream copies each
+  database change into a **Neon Object Storage** bucket about once a second and restores it when the server starts.
+  A crash can lose roughly the last second of changes.
+- **Encrypted files** go to the same bucket (`FILE_STORAGE=s3`; Neon is S3-compatible). Neon's delete is a soft delete, so a
+  removed file may linger there as ciphertext.
+- **Deploys are manual:** push to the private GitHub repository, then press Manual Deploy on Render.
+- The free plan sleeps after 15 minutes idle; the first request then takes about a minute.
+
+### 8.3 Email, confirmation and password reset (step 10a)
+- Email is optional: at sign-up, or later through the envelope button (changing it needs the current password).
+- A **confirm link** is valid for 24 hours and works once. **Forgot password?** sends a **reset link**, valid for 30 minutes,
+  once, and only to a confirmed email. Unknown emails get the same answer at the same speed, so the form does not reveal
+  who has an account.
+- Tokens are `secrets.token_urlsafe(32)`, stored only as SHA-256 hashes. The link is built from a configured address, never
+  from the `Host` header, and the token sits after `#` so it never reaches server logs.
+- A reset ends **every** session and sends a "password changed" email.
+- Mail goes through the Brevo API (the key lives only on Render's settings page, with the transactional-email permission only as the aim; 250 emails a day). On the laptop, mails are
+  written to an outbox folder so the tests can read the links.
+- Weak point, said plainly: whoever controls the user's email inbox can reset the password. The reset is exactly as strong
+  as the email account. Mails from a Gmail sender may land in spam until the project has its own domain.
+
+### 8.4 Finding from the live test: rate limits and the visitor's address
+Before step 9 the login limit was 5 tries a minute per visitor address and username. On Render we sent 8 wrong logins in a row,
+with a fake address header and with none, and **none was limited**: we could not confirm which address Render's proxy passes
+on, and the header can be faked. **Fix:** on the public site we use no address at all. Logins are limited per username
+(10 a minute, from anywhere) and sign-ups 60 a minute in total; attack 16 checks this. The price: someone can slow down a
+victim's sign-in for a minute, and a very busy sign-up minute can be refused. We accepted that: it is the smaller harm.
+
+### 8.5 Recovery phrase (step 10b)
+- At sign-up the browser makes an **8-word phrase** from the standard BIP-39 English word list (2048 words, 88 bits, chosen
+  with libsodium's `randombytes_uniform`), shown once.
+- The private keys are locked with it (Argon2id + XChaCha20-Poly1305, associated data `sm2-recovery-v1`). The server stores only
+  salt, nonce and ciphertext (`PUT/GET /api/recovery`, each user can reach only their own copy). The server cannot reset or
+  recover your keys, because it never has the words.
+- After a password reset the phrase restores the **same** keys, so contacts see no "key changed" warning. Without it, a reset
+  makes new keys and every contact sees the red warning, which is also the signal that an account may have been taken over.
+- Only the **keys** come back, not chat history, saved contacts or verified ticks. A restored vault starts its message counters
+  from the current time, because otherwise contacts would reject new messages as replays.
+
+### 8.6 Security testing for steps 9 and 10
+| # | Attack (file) | What the attacker tries |
+| :- | :--- | :--- |
+| 16 | `test_public_mode.py` | Finds v1, `/api/v1`, the lab dump or the API docs on the public setup; sends a fake Telegram update without or with a wrong secret; guesses passwords with fake addresses. A throwaway server is started with `PUBLIC_MODE=1` and the bot token blanked. |
+| 17 | `test_password_reset.py` | Guesses reset links, reuses used or expired links, fakes the `Host` header, resets an unconfirmed email, moves a confirmed email to a second account, probes whether an email has an account (answer and timing), and keeps using a stolen session after the reset. |
+| 18 | `test_recovery.py` | Reads the database for keys or words, reads or replaces someone else's copy, uses a wrong or someone else's phrase, changes the copy, sends oversized or malformed copies, floods the upload, and controls the email to reset a password. |
+
+Alongside the 18 attack tests there are browser tests in `scripts/browser-tests` (`e2e_one_to_one`, `e2e_workspace`,
+`e2e_pwa`, `e2e_reset`, `e2e_recovery`). Results: 16 to 18 are PASS in [RESULTS.md](RESULTS.md), 18/18 in total.
+Limit of attack 16: it checks our server's answers, not Render or Telegram themselves.
+
+### 8.7 Limitations of steps 9 and 10
+Full list: [THREAT_MODEL.md, limits 16 to 21](THREAT_MODEL.md#5-known-limits-honest-boundary).
+1. Render and Neon can see metadata (who signs up, who talks to whom, when, sizes) like our own server; they hold only password
+   hashes, public keys and ciphertext. Email addresses are stored readable, and Brevo sees address, time and link.
+2. Whoever has the 8 words has the keys. If a user loses both the words and the password, the keys are gone.
+3. A stolen session can replace the stored recovery copy (this locks the owner out of recovery; it reads nothing). The server
+   can withhold the copy or serve an older one.
+4. After a restore every contact is trusted on first use again (a key swapped during that gap would go unnoticed).
+   A device clock far behind makes the app's message counters too low, so new messages can be refused.
+5. Telegram (Mini App) accounts get neither email nor recovery: they have only the PIN.
+6. Rate limits are in memory and reset on restart; the free plan sleeps; the last second of changes can be lost in a crash.
+7. Nobody has audited the code independently.
+
+### 8.8 Future work (all steps)
+1. **Double Ratchet**, so a stolen key does not open old messages.
+2. **Post-quantum hybrid** key agreement (X25519 + ML-KEM-768).
+3. **Our own domain for email**, so reset mails do not come from a free address and land in spam.
+4. **Recovery for Telegram accounts** (today a lost PIN means new keys).
+5. **WhatsApp Web extension** or an Android keyboard that seals text before the app sees it.
+6. **Group chats** beyond the workspace channels, and **group key rotation** when a member is removed.
+7. **Sealed sender** (see 7.6 for why it was skipped).

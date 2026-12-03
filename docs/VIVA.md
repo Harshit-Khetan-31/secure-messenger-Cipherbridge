@@ -76,9 +76,10 @@ Each test must see v1 break **and** v2 hold. We also broke v2 on purpose (remove
 hash check, added an `innerHTML` line) and the matching test turned red. The Telegram tests use a made-up bot token,
 never the real one.
 
-## 13. What would you change to make it public?
-An always-on host with HTTPS end to end, a real database with backups, the bot in webhook mode, the v1 target and lab
-endpoints switched off, rate limits that survive restarts, and a Content-Security-Policy header.
+## 13. What did you change to make it public, and what is still missing?
+Done (step 9): it runs on Render with HTTPS, a database that is backed up, the bot in webhook mode, and v1, the lab dump and
+the API docs pages switched off (`attacks/test_public_mode.py`). Still missing: rate limits that survive restarts, a
+Content-Security-Policy header, and an independent audit.
 
 ## Workspaces (step 11)
 
@@ -124,3 +125,55 @@ hide little. We skipped it on purpose and list it as future work.
 It isn't safer, just more convenient. The service worker only shows an offline page; it never caches code, API answers
 or keys. So users still trust the code our server sends, and a security fix reaches them on the next load. Keys stay in
 the same encrypted vault as before. (`frontend/web/sw.js`)
+
+## Public site, reset and recovery (steps 9 and 10)
+
+## 22. Why SQLite with Litestream and not Postgres?
+- **Admit:** SQLite is one file on one server, so we can't run several servers, and a crash can lose about the last second of changes.
+- **Why:** Render's free disk is wiped on every restart. Litestream copies each change into a bucket about once a second and
+  restores it at start, so we kept the simple database and the `?`-parameter SQL we already tested. Postgres would be a bigger
+  change for a single-server student project.
+- **Fix:** move to a managed Postgres if the project ever needs more than one server.
+
+## 23. What happens when the free plan sleeps?
+- **Admit:** after 15 minutes without visitors the service sleeps, and the first request takes about a minute. Rate limits that
+  live in memory are reset.
+- **Why:** it is the price of the free plan. Nothing is lost: the database is restored from the bucket when the server starts.
+- **Fix:** a paid always-on plan. For the demo we open the site about 5 minutes before.
+
+## 24. Why can't the server reset your keys for you?
+Your private keys are made in your browser and never sent. The server only has a copy locked with your 8 words, and it
+never sees the words. So a password reset changes the login, not the keys: without the words, a reset gives new keys and
+your contacts see "key changed". (`attacks/test_recovery.py`, `docs/PROTOCOL.md` "Recovery phrase")
+
+## 25. What does the email reset protect against, and what is its weak point?
+- It protects against a forgotten password becoming a lost account, and against guessing: reset links are random 256-bit
+  tokens stored only as hashes, valid once for 30 minutes, ignored for unconfirmed emails, built from a configured address
+  (not the `Host` header), and a reset ends every session. An unknown email gets the same answer at the same speed.
+  (`attacks/test_password_reset.py`)
+- **Admit:** whoever controls your email inbox can reset your password. The reset is only as strong as the email account.
+- **Why / Fix:** we can't make email safer ourselves. The takeover still can't read old messages (the keys need the
+  words), and contacts see "key changed" if new keys are made. Our own mail domain (so mails stop landing in spam) is future work.
+
+## 26. Why 8 words and not a security question?
+Security questions have answers people can guess or look up. Eight words picked by the computer from a 2048-word list are
+88 bits, which is far too many to guess, and the words are locked with Argon2id, which makes each guess slow. Words are
+also easier to write on paper than a 64-digit code.
+
+## 27. What if the user loses the words?
+- **Admit:** then a password reset means new keys, and contacts see the red "key changed" warning. If both the words and the
+  password are lost, the keys are gone for good.
+- **Why:** the server can't help, because it never had the words. That is what "the server cannot read" means.
+- **Fix:** write the words down (Download and Print are offered), keep them private. Whoever has the words has the keys.
+
+## 28. How do you stop password guessing on the public site?
+Logins are limited per username (10 a minute, from anywhere) and Argon2id makes each check slow. We first limited by visitor
+address, but a live test showed 8 wrong logins in a row were never limited: Render's proxy hides the address and the header
+can be faked. So we use no address. **Admit:** someone can slow down a victim's sign-in for a minute. (`test_public_mode.py`)
+
+## 29. What does Brevo see?
+- It sees the email address, the time and the link in each confirmation or reset mail, and that is all the project sends
+  it. It never gets passwords, keys or messages.
+- **Admit:** the link is a one-time secret, so Brevo could in theory use it before the user does. It is valid once and for 30 minutes,
+  and a reset still can't open old messages without the words. The Brevo key lives only on Render's settings page and should carry just the transactional-email permission.
+- **Fix:** none yet. We accept it as a limit of using an email provider (see `docs/THREAT_MODEL.md`, limit 20).

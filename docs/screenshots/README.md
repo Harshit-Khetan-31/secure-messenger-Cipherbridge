@@ -5,7 +5,7 @@ real output from that run, drawn as an image: nothing in them was typed by hand.
 
 | File | What it shows | Use it for |
 |---|---|---|
-| `attack-table.png` | `python attacks\run_all_attacks.py`: 15/15 PASS, v1 falls and v2 holds | Results slide, REPORT §4 |
+| `attack-table.png` | `python attacks\run_all_attacks.py`: 18/18 PASS, v1 falls and v2 holds | Results slide, REPORT §4 |
 | `db-ciphertext.png` | A copy of the server database: a v1 row with readable text next to a v2 row with only nonce, ciphertext and signature (padded, time rounded to the hour) | "The server can't read it" |
 | `unauthorized-401.png` | Calling the v2 API directly: no token → 401, someone else's token → 403, lab dump → 404 | Access control (step A) |
 | `floci-bucket.png` | The S3 bucket in Floci: files are 64 KB blocks + 40 bytes of random-looking bytes | Encrypted files, cloud storage |

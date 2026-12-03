@@ -1,27 +1,37 @@
-# Demo Script (about 6 minutes, or 7.5 with the workspace part)
+# Demo Script (about 6 minutes; about 7.5 with the workspace part, plus about 1 minute for the recovery part)
 
 The story: **v1 falls to each attack, v2 holds, and CipherBridge brings the same protection into Telegram.**
-Part 4b (Campus Secure Workspace, about 90 s) is optional: skip it if time is short.
+Part 4b (Campus Secure Workspace, about 90 s) and the recovery part (about 60 s) are optional: skip them if time is short.
 
-## Option: run the demo from the live site (step 9)
+## Main path: the live site (step 9). Fallback: the laptop
 
-The messenger also runs on the internet at **https://secure-messenger-cipherbridge.onrender.com/v2/** (Mini App at `/tg/`,
-the bot works through a webhook). Parts 3, 4 and 4b work there with no laptop server and no tunnel. Parts 2 (v1 falls)
-and 5 (attack table) still need the laptop setup below, because v1 and the lab pages are switched off on the public site.
+The messenger runs on the internet at **https://secure-messenger-cipherbridge.onrender.com/v2/** (Mini App at `/tg/`,
+the bot works through a webhook). Parts 3, 4, 4b and the recovery part work there with no laptop server and no tunnel.
+v1 and the lab pages are switched off on the public site (that is attack 16), so **part 2 (v1 falls) needs the laptop
+setup below**, and part 5 (the attack table) is shown from the laptop or from [RESULTS.md](RESULTS.md) and the screenshots.
+The laptop is also the fallback for everything else if the live site is down.
 - Open the site once **about 5 minutes before** you start: the free plan sleeps after 15 minutes idle and the first request
   takes about a minute.
 - Don't run `run_demo.py` on the laptop while you want the bot on the live site: it moves the bot to the laptop. Afterwards,
-  restart the service on Render (**⋯ → Restart service**) to move it back.
+  restart the service on Render (**⋯ → Restart service**) to move it back. If you only need the laptop for part 2 and the attack
+  table, start it with `python scripts\run_demo.py --no-telegram` (server only, the bot stays on the live site).
 - The phone keeps its PIN and keys for this address, so the Mini App only asks to unlock.
 - If the live site is down: use the laptop setup below, or the recording and the screenshots.
 
-### Optional part: forgot password without losing your keys (about 60 s, needs Brevo on the live site)
+### Optional part: forgot password without losing your keys (about 60 s, needs Brevo on the live site; on the laptop the reset mail is a file in `backend\data\outbox\`)
 Sign up with an email and save the 8-word phrase, chat once, then "Forgot password?", open the reset email, set a new
 password, sign in: the app asks for the phrase and restores the same keys; the other person sees no "key changed". Without
 the phrase the same reset ends in "Make new keys" and a red warning for the contact. Say the limit: whoever has the 8 words
 has the keys, and chat history is not part of the recovery.
 
 ## Before the presentation (15 minutes before)
+
+Checklist for the live site (main path):
+- [ ] Open the site about 5 minutes before (the free plan sleeps; first request about a minute). Sign in on both accounts.
+- [ ] Phone: Telegram -> your bot -> **Open CipherBridge**, unlock with the PIN. Do not run `run_demo.py` (it moves the bot away).
+- [ ] If you show the recovery part: an email address you can open, and the 8 words saved from the rehearsal.
+
+Checklist for the laptop (needed for part 2 and part 5, and as the fallback):
 
 1. **Laptop:** plugged in, and set to never sleep (Settings → System → Power → "When plugged in, put my device to
    sleep after: Never"). `secrets\.env` has `TELEGRAM_BOT_TOKEN` and **no** `LAB_MODE=1`.
@@ -38,7 +48,7 @@ has the keys, and chat history is not part of the recovery.
    - Browser 2 (or a private window): http://127.0.0.1:8000/v2/ signed in as a second account, for example **harshit_khetan**
    - Phone: Telegram → your bot → **Open CipherBridge**, PIN entered, chat with **ishan** open
    - WhatsApp Web on the laptop (to receive the sealed text)
-5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 18/18 PASS.
+5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 18/18 PASS (needs the laptop server, not the live site).
 6. Have [RESULTS.md](RESULTS.md) printed or open as a backup, the [screenshots](screenshots/README.md) ready in a folder,
    and your screen recording of one full rehearsal (Win+Alt+R records with the Xbox Game Bar; Win+Shift+R uses Snipping Tool).
 7. **For part 4b (workspace):**
@@ -48,6 +58,7 @@ has the keys, and chat history is not part of the recovery.
    - An image of a (fake) question paper saved on the laptop, for example `question_paper.png`.
 
 ## The demo
+On the live site use its address instead of `127.0.0.1` in parts 3 to 4b; part 2 uses the laptop.
 
 ### 1. The idea (30 s) — home page
 "Two messengers on one server. v1 is how a naive app works. v2 is what we built. We attack both with the same scripts."
@@ -95,10 +106,11 @@ has the keys, and chat history is not part of the recovery.
    rough bucket." (Attack 11 also uploads small encrypted test files; they look the same.)
 6. Then part 5: the suite shows the five workspace rows (11–15) next to the first ten.
 
-### 5. All eighteen attacks (1 min) — terminal
+### 5. All eighteen attacks (1 min) — laptop terminal, or RESULTS.md
 Run `python attacks\run_all_attacks.py`, or show the result you ran before. Point at two rows:
 - **MITM swaps keys:** v1 "succeeds silently", v2 "key change detected".
 - **Reuse old/stolen session:** v1 "no session needed", v2 "old/stolen token refused".
+- **Attack the public site:** v1 "v1 client and API open", v2 "v1, lab dump and fake webhook refused" (this is why part 2 needs the laptop).
 - (If you showed 4b) **Server adds fake member:** v1 "fake member reads it", v2 "fake member refused".
 
 "Each row runs a real attack against both versions. A test only passes if v1 breaks *and* v2 holds."
@@ -107,7 +119,7 @@ Run `python attacks\run_all_attacks.py`, or show the result you ran before. Poin
 - "Per-message keys, but no Double Ratchet yet: a stolen key today could open saved old messages."
 - (If you showed 4b) "A removed member keeps the old workspace key; changing it on removal is next."
 - "Telegram still sees who talks to whom, just not what."
-- "Next: deploy it publicly, a one-tap Open button in Telegram, and a keyboard that seals in any app."
+- "It is already live on the internet. Next: Double Ratchet, a one-tap Open button in Telegram, and a keyboard or browser extension that seals in any app."
 
 ## If something goes wrong
 | Problem | Fix |
@@ -120,7 +132,7 @@ Run `python attacks\run_all_attacks.py`, or show the result you ran before. Poin
 | Port 8000 already in use | An old server is still running. Close that terminal, or restart the laptop's terminal windows, then start again. |
 | Attack suite shows a FAIL for the dump endpoint | `LAB_MODE=1` is set in `secrets\.env`. Remove it and restart. |
 | Black screen / endless loading in Telegram | You tapped an old button with a dead tunnel address. Send `/start` to the bot and use the new button (or the menu button). |
-| Mini App asks to create a new PIN | The tunnel address changed, and the phone keeps the keys per address. Create a PIN (new keys), then in the web app accept the key change for your Telegram account and compare safety numbers again. To avoid it: don't restart `run_demo.py` between the rehearsal and the presentation. |
+| Mini App asks to create a new PIN | (Laptop setup only: the live address is fixed.) The tunnel address changed, and the phone keeps the keys per address. Create a PIN (new keys), then in the web app accept the key change for your Telegram account and compare safety numbers again. To avoid it: don't restart `run_demo.py` between the rehearsal and the presentation. |
 | Phone layout looks old | Close Telegram fully and reopen it (it keeps an old copy). |
 | Server won't start, error mentions `localhost:4566` | `FILE_STORAGE=s3` is set but Floci isn't running. Start Docker Desktop, run `docker start floci`, start the server again. Or remove the six S3 lines from `secrets\.env` to use the local disk. |
 | Joined member sees "Waiting for … to approve you" | The admin hasn't approved yet: as examcell, open the workspace and press **Approve**. |

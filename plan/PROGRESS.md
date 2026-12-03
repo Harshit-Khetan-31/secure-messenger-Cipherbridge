@@ -217,3 +217,8 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   18/18 PASS; browser tests recovery, reset, 1:1, pwa pass; workspace passed 14 of 15 runs, the one failure was a single
   400 in Bob's console that could not be reproduced or traced (13 runs with every HTTP answer logged were clean): rare
   timing quirk in that test, not caused by 10a/10b code.
+- 2026-12-04 FINAL PASS docs: START-HERE, README, REPORT (new section 8: steps 9-10, attacks 16-18, live rate-limit finding,
+  limits, future work), VIVA Q22-29, DEMO (live site is the main path, laptop the fallback, optional recovery part),
+  PROJECT-CONTEXT, API-NOTES (verified vendor facts), new ARCHITECTURE.md (Mermaid), screenshots README counts -> 18.
+  Checked against the code by Claude; Brevo key wording softened (not verified that it is restricted). 18/18 PASS.
+  Clean-clone dry run: see the entry below once finished.

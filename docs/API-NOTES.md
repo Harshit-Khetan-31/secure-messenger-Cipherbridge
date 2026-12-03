@@ -36,3 +36,18 @@ Checked by running it in the project `.venv`:
 - Server settings (in `secrets/.env`, all optional): `FILE_STORAGE=s3`, `S3_ENDPOINT_URL=http://localhost:4566`,
   `S3_BUCKET=secure-messenger-files`, `AWS_REGION=us-east-1`, `AWS_ACCESS_KEY_ID=test`, `AWS_SECRET_ACCESS_KEY=test`.
   Without `FILE_STORAGE`, files go to `backend/data/blobs/`. Real AWS later: drop `S3_ENDPOINT_URL`, use real credentials.
+
+## Hosting and services for the public site (steps 9 and 10): what we checked in the vendors' docs
+Read in each vendor's documentation, then confirmed by the live deployment (2026-12-03). Not independently re-tested for every limit.
+- **Render free web service:** builds from the repo's Dockerfile; passes the port in `$PORT`; the free plan sleeps after
+  15 minutes without traffic (the first request then takes about a minute); the instance disk is not persistent, so files
+  written to it are lost on restart or sleep. Deploys here are manual (Manual Deploy).
+- **Neon Object Storage:** S3-compatible, so boto3 and Litestream work with an endpoint URL; **path-style** addressing is
+  needed; `DeleteObject` is a **soft delete** (the object may linger); the S3 encryption calls return **501** (not
+  implemented), so we don't use bucket-side encryption (our files are already encrypted on the device).
+- **Litestream 0.5.19:** replicates a SQLite file to S3-style storage continuously and restores it with `litestream restore`;
+  for a non-AWS endpoint the replica needs `force-path-style: true`. The Dockerfile checks the download's SHA-256.
+- **Brevo send API:** `POST https://api.brevo.com/v3/smtp/email` with the key in the `api-key` header (and JSON body with
+  sender, to, subject, content). The key lives only on Render's settings page and should be created with the Transactional email permission only (least privilege).
+- **Telegram `setWebhook` `secret_token`:** 1 to 256 characters (`A-Z a-z 0-9 _ -`); Telegram then sends it back on every
+  update in the header `X-Telegram-Bot-Api-Secret-Token`, and we compare it in constant time. Our own rule: 32+ characters.
