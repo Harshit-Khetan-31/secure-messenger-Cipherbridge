@@ -81,6 +81,10 @@ Upon receiving $\text{Envelope} = \{ H, N, CT, \sigma_{msg} \}$:
    Check if $H.counter > \text{LastSeenCounter}[sender]$.
    If false, abort immediately with `REPLAY_ATTACK_DETECTED`.
    Update $\text{LastSeenCounter}[sender] \leftarrow H.counter$.
+   Every new vault (sign-up, a new browser, the Mini App on another device, a recovery restore) starts its counters from
+   the current time in seconds (`outFloor`), and accepting a contact's new key clears that contact's `LastSeenCounter`
+   (old envelopes can't be opened with the new keys anyway). Without both, a contact's first messages from a new device
+   were blocked as replays.
 3. **Key Derivation**:
    $$MKey_C = \text{crypto\_kdf\_derive\_from\_key}(32, H.counter, \text{"MsgKey\_\_"}, K_{shared})$$
 4. **AEAD Integrity & Decryption**:
@@ -277,7 +281,7 @@ The public keys on the server are unchanged, so nothing is republished and conta
 
 **Message numbers.** Contacts block any number at or below the highest they saw from us ("replay"). A rebuilt vault has lost
 its counters, so it starts every counter from the current time in seconds (`outFloor`), like channels already do. The
-browser test fails without this.
+browser test fails without this. (Since the final pass this applies to every new vault, not only restored ones.)
 
 **Limits (honest).**
 1. Whoever has the 8 words has the keys. A stolen database alone is not enough (88 bits, Argon2id), but the words are the weak spot: store them privately.
@@ -287,6 +291,6 @@ browser test fails without this.
 5. Creating a new phrase replaces the old copy; a stolen session could replace it too (it can only lock the owner out of recovery, not read anything).
 6. Mini App (Telegram) accounts have a PIN and no password reset, so they don't get this feature.
 7. A malicious server can withhold the copy (the user then only gets new keys and contacts see the warning) or serve an older copy after the phrase was changed (it opens only with the old phrase). The restore dialog shows when the copy was saved.
-8. The restored vault's message numbers start from the device clock. A clock that runs far behind would make contacts reject new messages as replays until the clock is fixed.
+8. A new or restored vault's message numbers start from the device clock. A clock that runs far behind would make contacts reject new messages as replays until the clock is fixed.
 9. After a reset, an attacker who controls the email can still download the locked copy; without the 8 words it is useless to them.
 

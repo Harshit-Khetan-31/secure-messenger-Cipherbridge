@@ -186,6 +186,10 @@ async function confirmSafety() {
         c.identity = c.pending;
         delete c.pending;
         c.verified = false;
+        // New keys = a new shared secret, so old message numbers mean nothing any more (an old message can't be opened
+        // with the new keys anyway). Start this contact's replay check again, else their new device's first messages
+        // (numbers 1, 2, ...) are blocked as "replayed".
+        delete vault.data().seen[peer];
         vault.addHistory(peer, { kind: "notice", tone: "neutral", text: "You accepted " + peer + "'s new security key. Verify the safety number when you can.", ts: Date.now() });
         vault.save();
         await loadPeer(peer, true);

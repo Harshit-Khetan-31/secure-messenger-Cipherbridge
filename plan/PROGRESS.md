@@ -232,3 +232,11 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   the fix (2/2), passes with it (8/8). Suite 18/18 PASS, all 5 browser tests pass on a fresh server. Not covered: workspace
   channel messages (documented in THREAT_MODEL limit 9). Leftover: the dry-run server from the clone may still run on port 8000
   (Claude's command to stop it was denied): close it before the next run (or `Get-NetTCPConnection -LocalPort 8000`).
+- 2026-12-05 live finding (user): harshit11 accepted tg_8548694678's new key (the Mini App on another device made new keys),
+  then its first message was blocked as "replayed (number 1 was already used)" and deleted. Cause: only restored vaults
+  started counters from the time; accepting a new key kept the old seen counter. Fix: every new vault starts counters from
+  the time (vault.js), accepting a new key clears that contact's seen counter (chat.js; old envelopes can't open with the
+  new keys anyway). Browser test e2e_one_to_one step 9 (new browser replies, no replay warning): fails 3/3 without the
+  fix, passes 4/4 with it. Suite 18/18 PASS; reset, recovery, workspace, pwa browser tests pass. Also found: the user's
+  installed app came from the LAPTOP server (account harshit_khetan104 is only in the local DB) -> reinstall from the live
+  site. The 404 on GET /api/recovery for accounts with no copy shows as a console error in the browser (harmless).

@@ -123,6 +123,13 @@ with sync_playwright() as p:
     expect(b2.locator(".msg.in .bubble", has_text="Welcome back")).to_be_visible(timeout=10000)
     print("8 accepted new key; the old browser signed out and left the message for the new one")
 
+    # Bob's new browser replies. Its counters are new, but Alice already saw numbers from Bob's old keys: she must show
+    # the reply, not block it as a replay.
+    send(b2, "Yes, all good on the new one.")
+    expect(a.locator(".msg.in .bubble", has_text="all good on the new one")).to_be_visible(timeout=15000)
+    assert a.locator(".notice", has_text="replayed").count() == 0, "Alice blocked the new browser's reply as a replay"
+    print("9 the new browser's reply arrives, no replay warning")
+
     # phone width
     a.set_viewport_size({"width": 390, "height": 780})
     a.screenshot(path=f"{SHOTS}/r5-phone.png")
