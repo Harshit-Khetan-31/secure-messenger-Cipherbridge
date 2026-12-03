@@ -38,6 +38,7 @@ import test_leak_trace
 import test_metadata
 import test_public_mode
 import test_password_reset
+import test_recovery
 
 SERVER_URL = os.environ.get("SERVER_BASE", "http://127.0.0.1:8000")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -92,6 +93,7 @@ def run_suite():
         test_metadata,
         test_public_mode,
         test_password_reset,
+        test_recovery,
     ]
 
     results = []
@@ -206,6 +208,10 @@ def write_results_markdown(results):
         f.write("\n### Attack 17: Take Over an Account Through a Reset Link\n")
         f.write("- **Client v1 Result**: `account taken over`. v1 has no passwords, so using someone's name is enough to act as them.\n")
         f.write("- **Client v2 Defense**: `takeover blocked`. Reset and confirm links carry a 256-bit random token (`secrets.token_urlsafe(32)`); the server stores only its SHA-256 hash, with a purpose, a used flag and an expiry (reset 30 minutes, confirm 24 hours). The test checks: the same answer and about the same speed for a known and an unknown email (the email is sent after the answer), 20 guessed links refused, a used link and an expired link refused, the link in the email ignores a fake `Host` header, only a confirmed email can reset, an email confirmed on one account can't be confirmed on a second one, and the reset ends every session (a stolen token stops working). Emails are read from the laptop's outbox folder. Limit: the reset is only as strong as the user's email inbox, and a reset gives new keys (contacts see \"key changed\").\n")
+
+        f.write("\n### Attack 18: Steal or Abuse the Recovery Copy of the Keys\n")
+        f.write("- **Client v1 Result**: `plaintext readable`. v1 has no keys; its messages sit in the database as plain text, so a stolen database already says everything.\n")
+        f.write("- **Client v2 Defense**: `recovery copy protected`. The browser locks the private keys with an 8-word recovery phrase (2048-word list, 88 bits, chosen with libsodium's `randombytes_uniform`) using Argon2id and XChaCha20-Poly1305, and the server stores only that ciphertext. The test checks: the database holds neither the private key nor the phrase words; no login gets 401; Mallory's login can only read and write her own copy, never Alice's; a wrong phrase, someone else's phrase and a changed copy all fail; after a password reset (through the email link) the phrase gives back the SAME public keys the server already has, so contacts see no \"key changed\"; an attacker who controls the email still can't open the copy without the phrase; oversized or malformed copies are refused (422) and uploads are rate-limited (429). Limits: whoever has the words has the keys; the chat history is not part of the copy; the browser's code is served by our server (limit 2).\n")
 
     print(f"\n📄 Results successfully recorded to {RESULTS_PATH}")
 

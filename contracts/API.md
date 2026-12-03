@@ -110,6 +110,16 @@ cancels every open link of the account. At most 3 confirm emails per address per
 On the laptop without `BREVO_API_KEY`, emails are written to `backend/data/outbox/` (git-ignored) for the attack tests;
 in public mode without a key no email is sent at all.
 
+## Recovery copy of the keys (step 10b)
+The browser locks the user's private keys with an 8-word recovery phrase (Argon2id + XChaCha20-Poly1305, see PROTOCOL.md)
+and stores only that locked copy here. The phrase never leaves the browser; the server can't open the copy. Own copy only:
+the user always comes from the session.
+
+| Method | Path | Auth | Body | Response |
+|---|---|---|---|---|
+| PUT | `/api/recovery` | yes | `{"salt","nonce","ciphertext"}` (base64 strings, whole body max 4 KB) | 200 `{"status":"ok"}` (replaces the old copy: the old phrase stops working) / 400 for Telegram accounts / 422 / 429 (10 per hour per user) |
+| GET | `/api/recovery` | yes | none | 200 `{"salt","nonce","ciphertext","updated_at"}` of **your** copy / 404 if you have none / 429 (30 per hour per user) |
+
 ## Public deployment (step 9, `PUBLIC_MODE=1`)
 With `PUBLIC_MODE=1` (the internet server on Render) the whole `/api/v1/...` group and the `/v1/` page are **not served** (404),
 and `/api/dump/messages` is 404 even if `LAB_MODE=1`. The lab setup on the laptop is unchanged.

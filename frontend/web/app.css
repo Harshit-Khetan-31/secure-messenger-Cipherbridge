@@ -286,3 +286,15 @@ a.brand { color: var(--ink); text-decoration: none; }
 .wm-canvas { width: 100%; height: auto; border-radius: var(--r-md); border: 1px solid var(--line); cursor: zoom-in; display: block; }
 .wm-frame { max-height: 70vh; overflow: auto; border-radius: var(--r-md); }
 .wm-frame.zoomed .wm-canvas { width: auto; max-width: none; cursor: zoom-out; }
+
+/* Step 10b: recovery phrase */
+.phrase { list-style: none; counter-reset: w; margin: 14px 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.phrase li { counter-increment: w; display: flex; gap: 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2, var(--surface)); font-family: var(--mono, ui-monospace, monospace); font-size: 15px; }
+.phrase li::before { content: counter(w) "."; color: var(--ink-3); min-width: 1.6em; }
+.phrase-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.check-row { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 10px; align-items: center; margin-bottom: 8px; }
+@media print {
+    body > *:not(#phraseDialog) { display: none !important; }
+    #phraseDialog { position: static; border: 0; box-shadow: none; }
+    #phraseDialog .dialog-actions, #phraseDialog .phrase-actions { display: none !important; }
+}

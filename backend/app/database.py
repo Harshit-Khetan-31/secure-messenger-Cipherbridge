@@ -77,6 +77,18 @@ def init_db():
                 FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
             );
         """)
+        # Step 10b: the user's private keys, locked in the browser with an 8-word recovery phrase. The server only stores
+        # this ciphertext; it never sees the phrase and can't open it.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS recovery_keys (
+                username TEXT PRIMARY KEY,
+                salt TEXT NOT NULL,
+                nonce TEXT NOT NULL,
+                ciphertext TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+            );
+        """)
         # Only the SHA-256 hash of a session token is stored, never the token itself.
         conn.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
@@ -243,6 +255,27 @@ def reset_password(username: str, password_hash: str):
         conn.execute("DELETE FROM sessions WHERE username = ?", (username,))
         conn.execute("DELETE FROM email_tokens WHERE username = ? AND purpose = 'reset' AND used = 0", (username,))
     conn.close()
+
+# ---------- Recovery copy of the keys (step 10b) ----------
+def store_recovery(username: str, salt: str, nonce: str, ciphertext: str):
+    conn = get_db_connection()
+    with conn:
+        conn.execute(
+            """INSERT INTO recovery_keys (username, salt, nonce, ciphertext, updated_at)
+               VALUES (?, ?, ?, ?, datetime('now'))
+               ON CONFLICT(username) DO UPDATE SET salt = excluded.salt, nonce = excluded.nonce,
+                   ciphertext = excluded.ciphertext, updated_at = excluded.updated_at""",
+            (username, salt, nonce, ciphertext),
+        )
+    conn.close()
+
+def get_recovery(username: str) -> Optional[Dict[str, Any]]:
+    conn = get_db_connection()
+    row = conn.execute(
+        "SELECT salt, nonce, ciphertext, updated_at FROM recovery_keys WHERE username = ?", (username,)
+    ).fetchone()
+    conn.close()
+    return dict(row) if row else None
 
 def ttl_to_expiry(ttl_seconds: Optional[int]) -> Optional[str]:
     """Turns a TTL into an SQLite timestamp. The value goes in as a ? parameter, never into the SQL text."""

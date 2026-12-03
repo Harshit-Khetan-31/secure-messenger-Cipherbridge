@@ -142,4 +142,11 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
     Changing the email needs the current password and warns the old confirmed inbox, so a stolen session alone can't
     move an account to a thief's inbox. Limits live in memory (reset on restart); one flood of "forgot password"
     requests can make everyone wait a minute (30 per minute in total).
+21. **Recovery phrase (step 10b).** The server now stores a copy of each user's private keys, locked with an 8-word phrase
+    (88 bits, Argon2id, XChaCha20-Poly1305) that it never sees. A database thief gets ciphertext that can't be guessed offline;
+    an attacker who takes over the email and resets the password gets a session and that ciphertext, but not the words.
+    The weak points are human: the words can be lost (then a reset means new keys) or stolen (then the keys are stolen).
+    Only keys are recovered, not history or contact trust pins (see PROTOCOL.md, "Recovery phrase"). A stolen session can
+    replace the stored copy (locking the owner out of recovery, never reading anything); the server can withhold or
+    roll back the copy; a restored device starts with no saved contacts, so each contact is trusted on first use again.
 

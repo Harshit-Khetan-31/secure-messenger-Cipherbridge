@@ -132,6 +132,7 @@
                 <span class="avatar" id="meAvatar"></span>
                 <span class="me-name" id="meName"></span>
                 <button class="icon-btn" id="themeBtn" aria-label="Switch light or dark theme"><svg class="icon"><use href="#i-moon"/></svg></button>
+                <button class="icon-btn" id="recoveryBtn" aria-label="Recovery phrase for your keys"><svg class="icon"><use href="#i-shield"/></svg></button>
                 <button class="icon-btn" id="emailBtn" aria-label="Email for password reset"><svg class="icon"><use href="#i-mail"/></svg></button>
                 <button class="icon-btn" id="logoutBtn" aria-label="Sign out"><svg class="icon"><use href="#i-logout"/></svg></button>
             </div>
@@ -228,6 +229,59 @@
     </dialog>
 
     <!-- Password check for sensitive messages -->
+    <dialog class="dialog" id="phraseDialog">
+        <div class="dialog-body" id="phraseShow">
+            <h2>Your recovery phrase</h2>
+            <p>These 8 words can bring your keys back if you ever forget your password. Write them down or save them somewhere
+                safe (a password manager, or your Telegram Saved Messages). <strong>Anyone who has these words can take your keys</strong>,
+                and we can't show them again. We store only a copy of your keys that these words unlock.</p>
+            <ol class="phrase" id="phraseWords"></ol>
+            <div class="phrase-actions">
+                <button class="btn btn-quiet" id="phraseCopy" type="button">Copy</button>
+                <button class="btn btn-quiet" id="phraseDownload" type="button">Download</button>
+                <button class="btn btn-quiet" id="phrasePrint" type="button">Print</button>
+            </div>
+        </div>
+        <form class="dialog-body" id="phraseCheck" hidden novalidate>
+            <h2>Check you saved it</h2>
+            <p id="phraseCheckText"></p>
+            <div class="field" id="phraseCheckField">
+                <div class="check-row">
+                    <label for="phraseA" id="phraseALabel"></label>
+                    <input class="input" id="phraseA" autocomplete="off" spellcheck="false" autocapitalize="none">
+                </div>
+                <div class="check-row">
+                    <label for="phraseB" id="phraseBLabel"></label>
+                    <input class="input" id="phraseB" autocomplete="off" spellcheck="false" autocapitalize="none">
+                </div>
+                <div class="field-hint">Type the words exactly as written.</div>
+            </div>
+        </form>
+        <div class="dialog-actions">
+            <button class="btn btn-quiet" id="phraseSkip" type="button">Skip for now</button>
+            <button class="btn btn-primary" id="phraseNext" type="button">I've saved it</button>
+        </div>
+    </dialog>
+
+    <dialog class="dialog" id="restoreDialog">
+        <form class="dialog-body" id="restoreForm" novalidate>
+            <h2>Restore your keys</h2>
+            <p>You have a recovery phrase for this account. Enter your 8 words to keep your keys: your contacts then see no
+                "security key changed" warning. Your old chats, saved contacts and verified ticks stay only on the device that had them,
+                so here you start with none and trust each contact again as if new.</p>
+            <p class="field-hint" id="restoreWhen"></p>
+            <div class="field" id="restoreField">
+                <label for="restorePhrase">Recovery phrase</label>
+                <input class="input" id="restorePhrase" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="eight words separated by spaces">
+                <div class="field-hint">Words from the list, lowercase.</div>
+            </div>
+        </form>
+        <div class="dialog-actions">
+            <button class="btn btn-quiet" id="restoreNew" type="button">Make new keys instead</button>
+            <button class="btn btn-primary" id="restoreOk" type="button">Restore keys</button>
+        </div>
+    </dialog>
+
     <dialog class="dialog" id="emailDialog">
         <form class="dialog-body" id="emailForm" novalidate>
             <h2>Email for password reset</h2>
@@ -336,6 +390,7 @@
 
     <!-- Order matters: libsodium, then the shared crypto and DLP modules, then the app. -->
     <script src="/shared/vendor/libsodium.js"></script>
+    <script src="/shared/wordlist.js"></script>
     <script src="/shared/crypto.js"></script>
     <script src="/shared/dlp.js"></script>
     <script type="module" src="js/app.js"></script>

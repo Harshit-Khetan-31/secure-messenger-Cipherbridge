@@ -20,4 +20,4 @@ Each step has a ready prompt in `prompts/`.
   - [x] 11.4 Metadata pack: encrypted names, padding, rough times, no IP logs + test 15
   - [-] 11.5 (stretch) Sealed sender: skipped on purpose 2026-12-01 (needs an unauthenticated send route; see REPORT future work)
   - [x] 11.6 PWA install, docs, full regression, merge into `upgrades`
-- [ ] 10. (10a email + reset DONE and live 2026-12-03; 10b recovery phrase next) Email + forgot password: verified email at sign-up, single-use hashed reset links (30 min), same answer for unknown accounts, all sessions ended on reset, optional recovery key so a reset keeps keys/history; attack tests for token guessing/reuse/expiry/enumeration (after the presentation, with step 9)
+- [x] 10. (10a email + reset live 2026-12-03; 10b recovery phrase done 2026-12-04, push + deploy pending) Email + forgot password: verified email at sign-up, single-use hashed reset links (30 min), same answer for unknown accounts, all sessions ended on reset, optional recovery key so a reset keeps keys/history; attack tests for token guessing/reuse/expiry/enumeration (after the presentation, with step 9)

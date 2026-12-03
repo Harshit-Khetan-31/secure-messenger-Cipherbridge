@@ -15,6 +15,12 @@ and 5 (attack table) still need the laptop setup below, because v1 and the lab p
 - The phone keeps its PIN and keys for this address, so the Mini App only asks to unlock.
 - If the live site is down: use the laptop setup below, or the recording and the screenshots.
 
+### Optional part: forgot password without losing your keys (about 60 s, needs Brevo on the live site)
+Sign up with an email and save the 8-word phrase, chat once, then "Forgot password?", open the reset email, set a new
+password, sign in: the app asks for the phrase and restores the same keys; the other person sees no "key changed". Without
+the phrase the same reset ends in "Make new keys" and a red warning for the contact. Say the limit: whoever has the 8 words
+has the keys, and chat history is not part of the recovery.
+
 ## Before the presentation (15 minutes before)
 
 1. **Laptop:** plugged in, and set to never sleep (Settings → System → Power → "When plugged in, put my device to
@@ -32,7 +38,7 @@ and 5 (attack table) still need the laptop setup below, because v1 and the lab p
    - Browser 2 (or a private window): http://127.0.0.1:8000/v2/ signed in as a second account, for example **harshit_khetan**
    - Phone: Telegram → your bot → **Open CipherBridge**, PIN entered, chat with **ishan** open
    - WhatsApp Web on the laptop (to receive the sealed text)
-5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 17/17 PASS.
+5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 18/18 PASS.
 6. Have [RESULTS.md](RESULTS.md) printed or open as a backup, the [screenshots](screenshots/README.md) ready in a folder,
    and your screen recording of one full rehearsal (Win+Alt+R records with the Xbox Game Bar; Win+Shift+R uses Snipping Tool).
 7. **For part 4b (workspace):**
@@ -89,7 +95,7 @@ and 5 (attack table) still need the laptop setup below, because v1 and the lab p
    rough bucket." (Attack 11 also uploads small encrypted test files; they look the same.)
 6. Then part 5: the suite shows the five workspace rows (11–15) next to the first ten.
 
-### 5. All seventeen attacks (1 min) — terminal
+### 5. All eighteen attacks (1 min) — terminal
 Run `python attacks\run_all_attacks.py`, or show the result you ran before. Point at two rows:
 - **MITM swaps keys:** v1 "succeeds silently", v2 "key change detected".
 - **Reuse old/stolen session:** v1 "no session needed", v2 "old/stolen token refused".

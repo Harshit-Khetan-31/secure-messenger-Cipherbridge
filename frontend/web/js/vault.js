@@ -28,7 +28,9 @@ function emptyState() {
     // tgSeen: per contact, the message numbers already opened from pasted 🔒SM2 texts (replay check)
     // ws: per workspace, the newest member-list versions seen (stops the server from rolling them back)
     // gout / gseen: channel message counters per contact, separate from the 1:1 counters (step 11)
-    return { contacts: {}, out: {}, seen: {}, tgSeen: {}, processed: [], history: {}, unread: {}, ws: {}, gout: {}, gseen: {} };
+    // outFloor: a vault rebuilt from the recovery phrase has lost its message counters; contacts remember the highest
+    // number they saw from us and would block lower ones as replays. So it starts every counter from the time in seconds.
+    return { contacts: {}, out: {}, seen: {}, tgSeen: {}, processed: [], history: {}, unread: {}, ws: {}, gout: {}, gseen: {}, outFloor: 0 };
 }
 
 function read(username) {
@@ -45,11 +47,13 @@ export function hasVault(username) {
 }
 
 // Sign-up (or a new browser): seal freshly generated keys with the password.
-export function create(username, password, keys) {
+// options.restored = true after the keys came back from the recovery phrase: counters then start from the current time.
+export function create(username, password, keys, options) {
     const { key, saltB64 } = Crypto.derivePassphraseKey(password);
     storageKey = key;
     user = username;
     state = emptyState();
+    if (options && options.restored) state.outFloor = Math.floor(Date.now() / 1000);
     const existing = read(username);
     myRev = existing ? (existing.rev || 0) : 0;
     record = { v: 1, rev: myRev, salt: saltB64, keys: Crypto.sealLocal(key, Crypto.exportKeys(keys)), data: null };

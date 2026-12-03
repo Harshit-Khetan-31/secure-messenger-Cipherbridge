@@ -47,6 +47,8 @@ with sync_playwright() as p:
     page.fill("#password", OLD_PW)
     page.fill("#email", MAIL)
     page.click("#authSubmit")
+    expect(page.locator("#phraseDialog")).to_be_visible(timeout=20000)    # step 10b offer: skipped here (no phrase)
+    page.click("#phraseSkip")
     expect(page.locator("#appScreen")).to_be_visible(timeout=20000)
     print("1 signed up with an email")
 

@@ -419,7 +419,7 @@ async function sealFor(peer, value, flags, channel) {
 
     // One counter per contact for both routes, so every message number (and so every message key) is used once.
     const d = vault.data();
-    const counter = (d.out[peer] || 0) + 1;
+    const counter = Math.max(d.out[peer] || 0, d.outFloor || 0) + 1;
     d.out[peer] = counter;
     vault.save();
 

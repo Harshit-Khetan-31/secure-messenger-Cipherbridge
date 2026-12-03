@@ -253,3 +253,40 @@ a message key, is never used twice.
 4. The private keys are made on the phone and kept in the same encrypted vault as the web app, locked with a
    PIN (Argon2id) instead of a password. The PIN never leaves the device.
 5. The bot only ever handles 🔒SM2 ciphertext (its Decrypt button opens `/tg/?m=<sealed text>`). It never decrypts.
+
+## Recovery phrase (step 10b)
+
+**Why.** The private keys live in the browser, locked with a key made from the password. After a forgotten-password
+reset (step 10a) the new password can't unlock them. A recovery phrase lets the user get the *same* keys back, so contacts
+see no "security key changed" warning.
+
+**Phrase.** 8 words from the 2048-word BIP-39 English list (MIT licence; used only as a word list), each chosen with
+libsodium's `randombytes_uniform` (no modulo bias, never `Math.random`). 8 x 11 bits = **88 bits**. It is shown once with
+Copy, Download and Print, and the user types back 2 random words before it counts as saved. It is never stored and never
+sent: the page clears the words when the dialog closes.
+
+**Locked copy.** `normalize(phrase)` (lowercase, single spaces, every word must be in the list) goes through Argon2id
+(`crypto_pwhash`, interactive limits, random 16-byte salt) to a 32-byte key. The exported private keys (identity and
+exchange private keys, the public keys, the signature) are sealed with XChaCha20-Poly1305: random 24-byte nonce, associated
+data `sm2-recovery-v1` (the local vault uses `sm2-local-v1`, so one kind of ciphertext is never accepted as the other).
+The server stores `{salt, nonce, ciphertext}` per user (`PUT/GET /api/recovery`, own copy only). It can't open it.
+
+**Restore.** After a reset the user signs in with the new password. The saved vault can't be opened, the browser finds a
+recovery copy, asks for the phrase, opens the copy, and builds a **new vault under the new password** from the same keys.
+The public keys on the server are unchanged, so nothing is republished and contacts see no change.
+
+**Message numbers.** Contacts block any number at or below the highest they saw from us ("replay"). A rebuilt vault has lost
+its counters, so it starts every counter from the current time in seconds (`outFloor`), like channels already do. The
+browser test fails without this.
+
+**Limits (honest).**
+1. Whoever has the 8 words has the keys. A stolen database alone is not enough (88 bits, Argon2id), but the words are the weak spot: store them privately.
+2. Lose the words **and** the password and the keys are gone for good; the server can't help.
+3. Only the keys are recovered. Chat history, contact trust pins and "verified" marks stay only on the device that had them, so after a restore every contact is trusted on first use again (a key swapped during that gap would go unnoticed).
+4. The phrase is a JavaScript string and can't be wiped from memory like a byte buffer; the page clears it from the screen.
+5. Creating a new phrase replaces the old copy; a stolen session could replace it too (it can only lock the owner out of recovery, not read anything).
+6. Mini App (Telegram) accounts have a PIN and no password reset, so they don't get this feature.
+7. A malicious server can withhold the copy (the user then only gets new keys and contacts see the warning) or serve an older copy after the phrase was changed (it opens only with the old phrase). The restore dialog shows when the copy was saved.
+8. The restored vault's message numbers start from the device clock. A clock that runs far behind would make contacts reject new messages as replays until the clock is fixed.
+9. After a reset, an attacker who controls the email can still download the locked copy; without the 8 words it is useless to them.
+

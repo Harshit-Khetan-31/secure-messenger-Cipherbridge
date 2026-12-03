@@ -42,6 +42,13 @@ class AccountRequest(BaseModel):
 class EmailRequest(BaseModel):
     email: str = Field(..., max_length=254, pattern=EMAIL_PATTERN)
 
+B64_PATTERN = r"^[A-Za-z0-9+/_=-]+$"
+
+class RecoveryRequest(BaseModel):
+    salt: str = Field(..., min_length=8, max_length=64, pattern=B64_PATTERN)
+    nonce: str = Field(..., min_length=8, max_length=64, pattern=B64_PATTERN)
+    ciphertext: str = Field(..., min_length=16, max_length=4096, pattern=B64_PATTERN)
+
 class TokenRequest(BaseModel):
     token: str = Field(..., min_length=20, max_length=100)
 
@@ -126,6 +133,27 @@ def _start_email_verify(username: str, email: str, background: BackgroundTasks):
     token = secrets.token_urlsafe(32)
     database.store_email_token(auth._hash_token(token), username, "verify", email, VERIFY_SECONDS)
     background.add_task(mailer.send_verify, email, token)
+
+# ---------- Recovery copy of the keys (step 10b) ----------
+recovery_put_limiter = auth.RateLimiter(limit=10, window=3600)    # per account
+recovery_get_limiter = auth.RateLimiter(limit=30, window=3600)    # per account
+
+@router.put("/recovery")
+def put_recovery(req: RecoveryRequest, user: str = Depends(require_user)):
+    """Stores YOUR recovery copy (the user comes from the session, never from the request)."""
+    if user.startswith(TELEGRAM_PREFIX):
+        raise HTTPException(status_code=400, detail="Telegram accounts have no password to reset")
+    recovery_put_limiter.hit(user)
+    database.store_recovery(user, req.salt, req.nonce, req.ciphertext)
+    return {"status": "ok"}
+
+@router.get("/recovery")
+def get_recovery(user: str = Depends(require_user)):
+    recovery_get_limiter.hit(user)
+    row = database.get_recovery(user)
+    if not row:
+        raise HTTPException(status_code=404, detail="No recovery copy")
+    return row
 
 @router.get("/email")
 def get_email(user: str = Depends(require_user)):

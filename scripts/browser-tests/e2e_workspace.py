@@ -20,6 +20,8 @@ def register(page, user):
     page.fill("#username", user)
     page.fill("#password", PW)
     page.click("#authSubmit")
+    expect(page.locator("#phraseDialog")).to_be_visible(timeout=20000)   # step 10b: offered at sign-up
+    page.click("#phraseSkip")
     expect(page.locator("#appScreen")).to_be_visible(timeout=20000)
 
 def answer(page, text):

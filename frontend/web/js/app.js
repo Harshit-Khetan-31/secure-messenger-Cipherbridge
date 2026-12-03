@@ -19,6 +19,7 @@ if (verifyToken || resetToken) history.replaceState(null, "", location.pathname 
 window.addEventListener("hashchange", () => { if (/^#(verify|reset)=/.test(location.hash)) location.reload(); });
 const EMAIL_RE = /^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$/;
 let signedInAs = null;
+let currentKeys = null;     // this account's keys while signed in (for the recovery-phrase button); cleared at sign-out
 
 // One active tab per account. Each tab keeps its own copy of the vault in memory; two tabs writing
 // would overwrite each other's chats. The newest tab announces itself and older tabs sign out.
@@ -168,6 +169,10 @@ async function signIn(username, password) {
                     // The account exists, but this browser's saved keys belong to an older account with this name.
                 }
             }
+            // Step 10b: if this account has a recovery copy (and this browser can't open its keys, e.g. after a password
+            // reset), offer to get the SAME keys back with the 8-word phrase, so contacts see no "key changed".
+            const restored = await tryRestore(username, password);
+            if (restored) { keys = restored; return; }
             const ok = await confirmDialog({
                 title: "No keys for " + username + " on this browser",
                 text: "Your private keys never leave the browser that made them. If you continue, this browser makes new keys. "
@@ -210,9 +215,11 @@ $("authForm").addEventListener("submit", async (e) => {
     try {
         await Crypto.init();
         const keys = mode === "register" ? await signUp(username, password, email) : await signIn(username, password);
+        if (mode === "register") await offerPhrase(username, keys, true);
         $("password").value = "";
         resetForm();
         signedInAs = username;
+        currentKeys = keys;
         if (tabs) tabs.postMessage({ type: "active", user: username, tab: tabId });
         vault.whenConflict(() => signOutLocal(OTHER_TAB_MESSAGE, { save: false }));
         show("appScreen");
@@ -336,10 +343,145 @@ $("emailSave").addEventListener("click", async () => {
     }
 });
 
+// ---------- recovery phrase (step 10b) ----------
+// Creating: 8 random words -> shown once -> the user types back 2 of them -> the keys, locked with the words, are stored on
+// the server (PUT /api/recovery). The words are never stored or sent anywhere; they live only in this function and the page.
+function phraseText(username, phrase) {
+    return "Secure Messenger recovery phrase for the account '" + username + "'\n\n" + phrase + "\n\n"
+        + "Anyone who has these 8 words can take over your keys. Keep this file somewhere safe and private.\n";
+}
+
+async function offerPhrase(username, keys, first) {
+    await Crypto.init();
+    const phrase = Crypto.generateRecoveryPhrase();
+    const words = phrase.split(" ");
+    const picks = [];
+    while (picks.length < 2) {                       // two different positions, chosen with libsodium's randomness
+        const i = Crypto.sodium.randombytes_uniform(words.length);
+        if (!picks.includes(i)) picks.push(i);
+    }
+    picks.sort((a, b) => a - b);
+
+    const d = $("phraseDialog");
+    $("phraseWords").replaceChildren(...words.map((w) => el("li", { text: w })));
+    $("phraseShow").hidden = false;
+    $("phraseCheck").hidden = true;
+    $("phraseNext").textContent = "I've saved it";
+    $("phraseSkip").textContent = first ? "Skip for now" : "Cancel";
+    $("phraseA").value = $("phraseB").value = "";
+    setFieldError($("phraseCheckField"));
+    $("phraseALabel").textContent = "Word " + (picks[0] + 1);
+    $("phraseBLabel").textContent = "Word " + (picks[1] + 1);
+    $("phraseCheckText").textContent = "Type the words from your saved copy, not from this screen.";
+
+    return new Promise((resolve) => {
+        let step = "show";
+        const finish = (done) => {
+            $("phraseWords").replaceChildren();      // the words leave the page
+            $("phraseNext").onclick = $("phraseSkip").onclick = $("phraseCopy").onclick = $("phraseDownload").onclick
+                = $("phrasePrint").onclick = d.oncancel = null;
+            $("phraseA").value = $("phraseB").value = "";
+            d.close();
+            resolve(done);
+        };
+        $("phraseCopy").onclick = async () => {
+            try { await navigator.clipboard.writeText(phrase); toast("Copied. Paste it somewhere safe, then clear your clipboard."); }
+            catch (e) { toast("Couldn't copy. Write the words down instead.", "danger"); }
+        };
+        $("phraseDownload").onclick = () => {
+            const url = URL.createObjectURL(new Blob([phraseText(username, phrase)], { type: "text/plain" }));
+            const a = el("a", { href: url, download: "secure-messenger-recovery-" + username + ".txt" });
+            document.body.append(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+        };
+        $("phrasePrint").onclick = () => window.print();
+        $("phraseSkip").onclick = () => {
+            finish(false);
+            toast(first ? "No recovery phrase yet. Create one any time with the shield button." : "Cancelled. Your old phrase (if any) still works.");
+        };
+        d.oncancel = (e) => { e.preventDefault(); $("phraseSkip").onclick(); };
+        $("phraseNext").onclick = async () => {
+            if (step === "show") {
+                step = "check";
+                $("phraseShow").hidden = true;
+                $("phraseCheck").hidden = false;
+                $("phraseNext").textContent = "Finish";
+                $("phraseA").focus();
+                return;
+            }
+            const a = $("phraseA").value.trim().toLowerCase(), b = $("phraseB").value.trim().toLowerCase();
+            if (a !== words[picks[0]] || b !== words[picks[1]]) { setFieldError($("phraseCheckField"), "Those words don't match. Check your saved copy."); return; }
+            setFieldError($("phraseCheckField"));
+            $("phraseNext").disabled = true;
+            try {
+                const blob = Crypto.sealRecovery(phrase, Crypto.exportKeys(keys));
+                const resp = await api("/api/recovery", { method: "PUT", body: JSON.stringify(blob) });
+                if (!resp.ok) throw new Error(await readError(resp));
+                finish(true);
+                toast("Recovery phrase saved. Keep your 8 words safe.");
+            } catch (err) {
+                setFieldError($("phraseCheckField"), err.message);
+            } finally {
+                $("phraseNext").disabled = false;
+            }
+        };
+        d.showModal();
+    });
+}
+
+$("recoveryBtn").addEventListener("click", async () => {
+    if (!signedInAs || !currentKeys) return;
+    const ok = await confirmDialog({
+        title: "Create a new recovery phrase?",
+        text: "You get 8 new words. They replace any earlier recovery phrase, which stops working. "
+            + "The words can bring your keys back if you forget your password.",
+        ok: "Create phrase", cancel: "Cancel",
+    });
+    if (ok) await offerPhrase(signedInAs, currentKeys, false);
+});
+
+// At sign-in: returns the restored keys, or null (no recovery copy, or the user chose new keys).
+async function tryRestore(username, password) {
+    let blob = null;
+    try {
+        const resp = await api("/api/recovery");
+        if (resp.ok) blob = await resp.json();
+    } catch (e) { /* no network answer: fall back to the normal dialog */ }
+    if (!blob) return null;
+    const d = $("restoreDialog");
+    $("restorePhrase").value = "";
+    setFieldError($("restoreField"));
+    const when = blob.updated_at ? new Date(blob.updated_at.replace(" ", "T") + "Z") : null;     // server time is UTC
+    $("restoreWhen").textContent = when && !isNaN(when) ? "This recovery copy was saved on " + when.toLocaleString() + ". If that isn't when you made it, don't trust it: choose new keys." : "";
+    return new Promise((resolve) => {
+        const finish = (keys) => {
+            $("restorePhrase").value = "";
+            $("restoreOk").onclick = $("restoreNew").onclick = d.oncancel = null;
+            d.close();
+            resolve(keys);
+        };
+        $("restoreNew").onclick = () => finish(null);
+        d.oncancel = (e) => { e.preventDefault(); finish(null); };
+        $("restoreOk").onclick = () => {
+            try {
+                const keys = Crypto.importKeys(Crypto.openRecovery($("restorePhrase").value, blob));
+                vault.create(username, password, keys, { restored: true });
+                finish(keys);
+                toast("Keys restored: contacts see no key change. On this device, saved contacts, verified ticks and old chats start empty.");
+            } catch (err) {
+                setFieldError($("restoreField"), err.message);
+            }
+        };
+        d.showModal();
+        $("restorePhrase").focus();
+    });
+}
+
 // ---------- sign out ----------
 function signOutLocal(message, options) {
     if (!signedInAs && !message) return;
     signedInAs = null;
+    currentKeys = null;
     chat.stop();
     vault.lock(options);
     setToken(null);

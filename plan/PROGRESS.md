@@ -200,3 +200,20 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   list, crypto.js phrase->key via Argon2id + XChaCha20, vault with one inner key locked twice, server stores only the
   recovery-locked copy, crypto-auditor must review, attack test). Plan was approved in chat; present file list first.
   Then: user's step 8 tasks (recording, printing, 2 screenshots), delete OneDrive key file, consider new Neon keys.
+- 2026-12-04 step 10b built (not committed yet, crypto-auditor + security-reviewer running): 8-word recovery phrase (BIP-39
+  English list, MIT, 88 bits, randombytes_uniform), Argon2id + XChaCha20-Poly1305 (AD "sm2-recovery-v1"), server stores only
+  {salt, nonce, ciphertext} per user (PUT/GET /api/recovery, own copy, 4 KB cap, rate limits, Telegram accounts refused).
+  UI: phrase dialog at sign-up (Copy/Download/Print, type back 2 words, Skip), shield button for existing accounts,
+  restore dialog after a reset ("Make new keys instead" still there). Restored vault starts counters from the time
+  (outFloor): without it Bob blocks Carol's new messages as replays (proved by turning it off). Attack 18 test_recovery.py:
+  suite 18/18 PASS, fails on the previous commit. New browser test e2e_recovery (passes; fails without outFloor); the
+  other 4 browser tests updated to skip the phrase dialog and pass. Docs: PROTOCOL "Recovery phrase", THREAT_MODEL 21, API.md.
+  Limits: only keys recovered (not history/trust pins); whoever has the words has the keys; phrase is a JS string.
+- 2026-12-04 10b reviews (crypto-auditor + security-reviewer): no critical/high. Applied: UI says saved contacts/verified
+  ticks/old chats start empty after a restore, restore dialog shows when the copy was saved, attack 18 also checks a
+  local-vault ciphertext is refused as a recovery copy (domain separation), comment reworded. Documented limits: stolen
+  session can replace the copy, server can withhold/roll back the copy, device clock behind = replay blocks, TOFU pins
+  lost. Not done (judged low): password on PUT /api/recovery, Argon2id MODERATE for the recovery key. Final run: suite
+  18/18 PASS; browser tests recovery, reset, 1:1, pwa pass; workspace passed 14 of 15 runs, the one failure was a single
+  400 in Bob's console that could not be reproduced or traced (13 runs with every HTTP answer logged were clean): rare
+  timing quirk in that test, not caused by 10a/10b code.

@@ -526,6 +526,70 @@ const Crypto = {
         return r;
     },
 
+    // ==================================================================
+    // Recovery phrase (step 10b). Additive: nothing above changed.
+    //
+    // WHY: after a forgotten-password reset, the old password can't unlock the keys saved in the browser. The user gets
+    // 8 random words once; the browser locks the private keys with them (Argon2id + XChaCha20-Poly1305) and the server
+    // keeps only that locked copy. With the words, the keys come back and contacts see no "key changed".
+    // 8 words from a list of 2048 = 88 bits of randomness: infeasible to brute-force offline (assuming the words are random).
+    // LIMITS: whoever has the words has the keys; lose the words AND the password and the keys are gone; the chat
+    // history lives only on the device and is not part of the recovery copy.
+    // ==================================================================
+
+    RECOVERY_WORDS: 8,
+
+    /** 8 words chosen uniformly with libsodium's randombytes_uniform (never Math.random). Returns "word word ...". */
+    generateRecoveryPhrase() {
+        const list = globalThis.SM2_WORDLIST;
+        if (!list || list.length !== 2048) throw new Error("The recovery word list didn't load.");
+        const words = [];
+        for (let i = 0; i < this.RECOVERY_WORDS; i++) words.push(list[this.sodium.randombytes_uniform(list.length)]);
+        return words.join(" ");
+    },
+
+    /** Lowercase, single spaces. Throws if the number of words is wrong or a word isn't in the list (typo). */
+    normalizeRecoveryPhrase(text) {
+        const words = String(text).toLowerCase().trim().split(/\s+/).filter(Boolean);
+        if (words.length !== this.RECOVERY_WORDS) throw new Error("A recovery phrase has " + this.RECOVERY_WORDS + " words.");
+        const known = new Set(globalThis.SM2_WORDLIST);
+        const bad = words.find((w) => !known.has(w));
+        if (bad) throw new Error("\"" + bad + "\" is not one of the recovery words. Check the spelling.");
+        return words.join(" ");
+    },
+
+    /**
+     * Locks the exported private keys (exportKeys()) with the phrase. Returns { salt, nonce, ciphertext } (base64):
+     * what the server stores. Fresh random salt and nonce every time. The associated data differs from the local
+     * vault's ("sm2-local-v1"), so one kind of ciphertext can never be passed off as the other.
+     */
+    sealRecovery(phrase, keysObj) {
+        const s = this.sodium;
+        const { key, saltB64 } = this.derivePassphraseKey(this.normalizeRecoveryPhrase(phrase));
+        const nonce = s.randombytes_buf(s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+        const ct = s.crypto_aead_xchacha20poly1305_ietf_encrypt(
+            s.from_string(JSON.stringify(keysObj)), s.from_string("sm2-recovery-v1"), null, nonce, key
+        );
+        this.scrub(key);
+        return { salt: saltB64, nonce: this.toBase64(nonce), ciphertext: this.toBase64(ct) };
+    },
+
+    /** Opens a copy made by sealRecovery(). Throws if the phrase is wrong or the copy was changed. */
+    openRecovery(phrase, blob) {
+        const s = this.sodium;
+        const { key } = this.derivePassphraseKey(this.normalizeRecoveryPhrase(phrase), blob.salt);
+        try {
+            const pt = s.crypto_aead_xchacha20poly1305_ietf_decrypt(
+                null, this.fromBase64(blob.ciphertext), s.from_string("sm2-recovery-v1"), this.fromBase64(blob.nonce), key
+            );
+            return JSON.parse(s.to_string(pt));
+        } catch (e) {
+            throw new Error("That recovery phrase doesn't open your keys.");
+        } finally {
+            this.scrub(key);
+        }
+    },
+
     /**
      * Securely zeroes Uint8Array memory buffers.
      */

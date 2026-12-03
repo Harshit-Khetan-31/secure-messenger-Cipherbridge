@@ -9,6 +9,7 @@ global.crypto = require('crypto').webcrypto;
 window.crypto = global.crypto;
 
 require('../frontend/shared/vendor/libsodium.js');
+require('../frontend/shared/wordlist.js');
 require('../frontend/shared/crypto.js');
 
 const Crypto = window.Crypto;
@@ -68,6 +69,26 @@ async function main() {
                 ciphertext: env.ciphertextB64,
                 signature: env.signatureB64
             }));
+        } else if (action === "recovery_phrase") {
+            console.log(JSON.stringify({ phrase: Crypto.generateRecoveryPhrase(), words: globalThis.SM2_WORDLIST.length }));
+        } else if (action === "recovery_seal") {
+            // keys = the same fields generate_keys prints; exportKeys() wants the key objects, so build the plain export directly
+            const exported = { idPub: input.identity_pub, idPriv: input.identity_priv, exPub: input.exchange_pub,
+                               exPriv: input.exchange_priv, sig: input.key_signature };
+            console.log(JSON.stringify(Crypto.sealRecovery(input.phrase, exported)));
+        } else if (action === "local_vault_blob_as_recovery") {
+            // A ciphertext made the way the LOCAL vault does it (associated data "sm2-local-v1"), under the same key the
+            // phrase would give: openRecovery must refuse it (domain separation).
+            const { key, saltB64 } = Crypto.derivePassphraseKey(Crypto.normalizeRecoveryPhrase(input.phrase));
+            const sealed = Crypto.sealLocal(key, { idPub: "x", idPriv: "y" });
+            console.log(JSON.stringify({ salt: saltB64, nonce: sealed.n, ciphertext: sealed.c }));
+        } else if (action === "recovery_open") {
+            try {
+                const o = Crypto.openRecovery(input.phrase, input.blob);
+                console.log(JSON.stringify({ ok: true, identity_pub: o.idPub, exchange_pub: o.exPub, identity_priv: o.idPriv }));
+            } catch (e) {
+                console.log(JSON.stringify({ ok: false, error: e.message }));
+            }
         } else if (action === "decrypt") {
             const privEx = Crypto.fromBase64(input.recipient_exchange_priv);
             const sharedSecret = Crypto.computeSharedSecret(privEx, input.sender_exchange_pub);
