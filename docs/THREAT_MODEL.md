@@ -90,6 +90,9 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
    sends to whom, the rough send time, and big size differences (a 3 KB essay is still bigger than "ok").
    Messages with a timer are an exception: their server-side delete time (`expires_at`) is kept exact, so the server
    deletes them on time, and send time = delete time minus the timer. We chose on-time deletion over hiding the time.
+   The same delete time also shows WHICH 1:1 messages have a timer (in the app only sensitive ones do). Since the audit
+   fix the server no longer stores a readable "sensitive" flag (it is only inside the encrypted header), but a stolen
+   database still tells timed messages from normal ones.
 5. **Transport.** On a laptop the server runs on plain `http://localhost`. Through the cloudflared tunnel the phone talks
    HTTPS to Cloudflare, which forwards to the laptop. Cloudflare could see the (already encrypted) traffic and the
    session tokens. A public deployment needs HTTPS end to end.
@@ -97,8 +100,11 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
    (the per-username login limit still protects each account). On the public site (step 9) we could not confirm what
    address Render's proxy passes on, and a live test showed per-address limits did not trigger (8 wrong logins in a
    row), so we don't trust any address there: logins are limited per username (10 a minute, from anywhere) and
-   sign-ups in total (60 a minute). The price: someone can slow down a victim's sign-in for a minute, and a very
-   busy sign-up minute can be refused.
+   sign-ups in total (60 a minute, only real new accounts count). Telegram login checks the signature first and limits
+   per Telegram account, so junk can't lock real users out. 1:1 and channel messages: 60 a minute per sender and at most
+   1000 waiting per inbox. The price: someone can slow down a victim's sign-in for a minute, a script making 60 real
+   accounts a minute blocks sign-up for that minute (a CAPTCHA would fix it), and many accounts together can fill one
+   inbox up to the cap (new messages then wait).
 7. **Copied initData** works for up to 1 hour; it is only handed to the Mini App, so copying it needs the user's device.
 8. **XSS check is a code scan**, not a run in a real browser. It proves there is no HTML sink in our code today; a
    Content-Security-Policy header would be a second line of defense (future work).
@@ -128,8 +134,9 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
     addresses (we don't log them). The free plan sleeps after 15 minutes without visitors (the first request takes
     about a minute), and the database lives on a disk that is wiped on every restart: Litestream copies each change to
     the bucket about once a second and restores it at start, so a crash can lose roughly the last second of changes.
-17. **Deleted files may linger.** Neon's `DeleteObject` is a soft delete, so a file removed or expired in the app may
-    stay in the bucket for a while. It is ciphertext, and its key is gone with the message.
+17. **Deleted files may linger.** Channel files are deleted after 30 days, or earlier by their uploader (who holds a
+    delete token). Members who already opened a file keep their copy. Neon's `DeleteObject` is a soft delete, so a file
+    removed or expired in the app may stay in the bucket for a while. It is ciphertext, and its key is gone with the message.
 18. **The Telegram bot webhook is open to the internet** but needs a secret header (32+ random characters, checked in
     constant time): without it the route answers 401. Whoever learns that secret could make the bot post messages,
     never read any (the bot has no keys and only sees ciphertext).

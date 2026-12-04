@@ -247,7 +247,7 @@ def send_message(req: MessageSendRequest, user: str = Depends(require_user)):
         sender=user,
         recipient=req.recipient,
         payload=req.payload,
-        is_sensitive=bool(req.is_sensitive),
+        is_sensitive=False,  # audit fix: the flag lives only inside the encrypted, signed header; the old field is ignored
         expires_at=expires_at,
         rough_time=True,  # step 11.4: v2 stores only the hour
     )

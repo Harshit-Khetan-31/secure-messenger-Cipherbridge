@@ -485,7 +485,9 @@ export async function send() {
     const scrambled = envelope.ciphertextB64.slice(0, Math.max(16, Math.min(value.length + 12, 64)));
     const request = api("/api/messages", {
         method: "POST",
-        body: JSON.stringify({ recipient: peer, payload: wire, is_sensitive: isSensitive, ttl_seconds: ttl }),
+        // No readable "sensitive" flag for the server: it is inside the encrypted header. The timer is sent because the
+        // server deletes expired messages; that timer is the one hint left (see THREAT_MODEL).
+        body: JSON.stringify({ recipient: peer, payload: wire, ttl_seconds: ttl }),
     });
     await scramble(bubble, value, scrambled, 520);
     await sleep(240);

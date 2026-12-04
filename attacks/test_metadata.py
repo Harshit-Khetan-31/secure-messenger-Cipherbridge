@@ -68,6 +68,9 @@ def test_v2():
     checks["stored times are only the hour"] = all(str(r["created_at"]).endswith(":00:00") for r in rows)
     got = bob.poll_messages()
     checks["receiver still reads both"] = SHORT in got and LONG in got
+    # The server must not keep a readable "this one is sensitive" mark (audit): even if an app still sends the field.
+    alice.send_message(bob.username, "card 4111 1111 1111 1111", is_sensitive=True)
+    checks["no readable 'sensitive' mark in the database"] = all(not r["is_sensitive"] for r in _rows_for(bob.username))
 
     # Removing the padding flag from a captured message must not get past the checks.
     env = json.loads(rows[0]["payload"])

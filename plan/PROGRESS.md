@@ -269,3 +269,8 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   can't delete, blob gone, 31-day-old file purged): fails on the previous commit, passes now. Browser test e2e_workspace
   deletes a PDF and checks the member can't open it. Suite 19/19 PASS. Also explained the "rare 400" in the workspace
   test: it is the server's expected "member list changed" answer in step 9b, which the app handles by reloading.
+- 2026-12-04 audit fix 4 (readable "sensitive" flag): v2 POST /api/messages ignores is_sensitive and stores 0 (v1
+  unchanged); the web app stops sending it (the flag is in the encrypted header). Attack 15 (metadata) checks no row
+  has the mark even when an app sends it: fails on the previous commit, passes now. Honest limit added to THREAT_MODEL 4:
+  the exact delete time still shows which messages have a timer (only sensitive ones do). THREAT_MODEL 6 and 17 updated
+  for fixes 1-3.
