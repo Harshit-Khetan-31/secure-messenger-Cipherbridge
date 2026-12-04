@@ -240,3 +240,15 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   fix, passes 4/4 with it. Suite 18/18 PASS; reset, recovery, workspace, pwa browser tests pass. Also found: the user's
   installed app came from the LAPTOP server (account harshit_khetan104 is only in the local DB) -> reinstall from the live
   site. The 404 on GET /api/recovery for accounts with no copy shows as a console error in the browser (harmless).
+- 2026-12-04 user finding: PDFs (and any non-image file) in channels downloaded with no name stamp. Fix (user chose
+  "images + stamped PDFs"): channels accept only PNG/JPEG/GIF/WebP and PDF; refused on send and again on open (a modified
+  app can't slip one in); PDFs must start with %PDF-, password-protected ones are refused; on open the viewer's name + time
+  are stamped on every page (diagonal lines, middle line, footer) with vendored pdf-lib 1.17.1 (MIT, sha512 matched npm,
+  loaded only on first PDF open) and saved as "<name> (<user>).pdf". Browser test e2e_workspace 7b: .txt refused, fake PDF
+  refused, saved PDF contains "Copy for <user>" and the original text; fails on the previous commit, passes now (rendered
+  page checked by eye). Suite 18/18 PASS, 1:1 + pwa browser tests pass. Docs: README limit 6, PROTOCOL, REPORT, THREAT_MODEL
+  13, API-NOTES. Limit: a PDF editor can remove the stamp. Old non-image files already sent can no longer be opened.
+  Audit (security-reviewer) found 5 more gaps of the same shape, waiting for the user's OK: 1:1 send has no rate limit /
+  inbox cap (channels do); files never deleted (messages are); /api/tg/auth + register limited per proxy IP only in public
+  mode; 1:1 rows store is_sensitive in the clear; 🔒SM2 replay list capped at 1000 and wiped on a new vault; Mini App PIN 6 vs
+  password 8.

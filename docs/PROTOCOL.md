@@ -192,7 +192,10 @@ XChaCha20-Poly1305 under a fresh random key and a random 24-byte nonce, associat
 (`POST /api/files`, stored on disk or in S3). The file `key` and `hash` travel only in the encrypted body above, once per
 member. `Crypto.decryptFile` first compares the hash (`FILE_SWAPPED`), then tries `"sm2-file-v2"` and unpads; files from
 before step 11.4 (`"sm2-file-v1"`, no padding) still open. A failed tag gives `FILE_TAMPERED`. Images are drawn on a
-canvas with the viewer's name stamped across them; other files are saved as the plain bytes.
+canvas with the viewer's name stamped across them. PDFs are opened with the bundled pdf-lib 1.17.1 (MIT,
+`/shared/vendor/pdf-lib.min.js`, loaded on first use) and saved with the viewer's name and time on every page; files
+that don't start with `%PDF-` and password-protected PDFs are refused. Every other file type is refused when sending
+and again when opening (a modified app could still send one, so the receiving app is the real check).
 
 **Leak marks.** For each recipient `u`, the sender's app computes
 `wmKey = BLAKE2b-256(message "sm2-watermark-key", key = wsKey)` and

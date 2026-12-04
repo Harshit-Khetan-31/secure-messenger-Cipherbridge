@@ -10,6 +10,38 @@ PW = "long-pass-123"
 IMG = SHOTS + "/ws-bob.png"
 errors = []
 
+def tiny_pdf(text):
+    """A minimal one-page PDF with the text on it (valid cross-reference table)."""
+    content = f"BT /F1 18 Tf 72 720 Td ({text}) Tj ET".encode()
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, offs = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for o in offs:
+        out += f"{o:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+def pdf_text(data):
+    """All content streams of a PDF (unpacked when compressed), as lower-case text, to look for hex-encoded strings."""
+    import zlib
+    parts = []
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
+        raw = m.group(1)
+        try:
+            raw = zlib.decompress(raw)
+        except zlib.error:
+            pass
+        parts.append(raw.decode("latin-1"))
+    return "".join(parts).lower().replace("\n", "")
+
 def watch(page, who):
     page.on("console", lambda m: errors.append(f"{who} console {m.type}: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"{who} pageerror: {e}"))
@@ -107,13 +139,23 @@ with sync_playwright() as p:
     expect(b.locator("#panelDialog canvas.wm-canvas")).to_be_visible(timeout=10000)
     b.screenshot(path=f"{SHOTS}/ws-image.png")
     b.locator("#panelDialog button", has_text="Close").click()
+    # Only images and PDFs: a text file is refused before anything is uploaded.
     a.set_input_files("#fileInput", {"name": "answers.txt", "mimeType": "text/plain", "buffer": b"ANSWER KEY SET B"})
-    expect(c.locator(".msg.in .file-bubble", has_text="answers.txt")).to_be_visible(timeout=15000)
+    expect(a.locator(".toast", has_text="images (PNG, JPEG, GIF, WebP) and PDFs only")).to_be_visible(timeout=5000)
+    assert a.locator(".file-bubble", has_text="answers.txt").count() == 0
+    # A PDF: cat's download carries "Copy for <cat>" on every page; the secret text is still inside.
+    a.set_input_files("#fileInput", {"name": "answers.pdf", "mimeType": "application/pdf", "buffer": tiny_pdf("ANSWER KEY SET B")})
+    expect(c.locator(".msg.in .file-bubble", has_text="answers.pdf")).to_be_visible(timeout=15000)
     with c.expect_download() as dl:
-        c.locator(".msg.in .file-bubble", has_text="answers.txt").locator("button", has_text="Open").click()
-    path = dl.value.path()
-    assert open(path, "rb").read() == b"ANSWER KEY SET B", "downloaded file differs"
-    print("7b image opened with name stamp, text file decrypted on download")
+        c.locator(".msg.in .file-bubble", has_text="answers.pdf").locator("button", has_text="Open").click()
+    assert dl.value.suggested_filename == f"answers ({CAT}).pdf", dl.value.suggested_filename
+    text = pdf_text(open(dl.value.path(), "rb").read())
+    assert ("Copy for " + CAT).encode().hex() in text, "no name stamp in the saved PDF"
+    assert "answer key set b" in text, "original page lost"
+    # A file that only claims to be a PDF is refused on send.
+    a.set_input_files("#fileInput", {"name": "fake.pdf", "mimeType": "application/pdf", "buffer": b"MZ not a pdf at all"})
+    expect(a.locator(".toast", has_text="isn't one")).to_be_visible(timeout=5000)
+    print("7b image opened with name stamp; PDF saved with the name on every page; .txt and fake PDF refused")
 
     # Leak tracing: cat copies her copy of the admin's message; the admin checks it
     leaked = c.locator(".msg.in .bubble", has_text="aper B is in drawer 3").first.inner_text()

@@ -51,3 +51,12 @@ Read in each vendor's documentation, then confirmed by the live deployment (2026
   sender, to, subject, content). The key lives only on Render's settings page and should be created with the Transactional email permission only (least privilege).
 - **Telegram `setWebhook` `secret_token`:** 1 to 256 characters (`A-Z a-z 0-9 _ -`); Telegram then sends it back on every
   update in the header `X-Telegram-Bot-Api-Secret-Token`, and we compare it in constant time. Our own rule: 32+ characters.
+
+## pdf-lib 1.17.1 (PDF name stamp in channels, checked 2026-12-04)
+- Downloaded from the npm registry; the tarball's sha512 matched npm's published `integrity`. MIT licence
+  (`frontend/shared/vendor/pdf-lib.LICENSE.md`). We serve `dist/pdf-lib.min.js` (UMD, sets `window.PDFLib`).
+- Checked in the package source: `PDFDocument.load(bytes)` throws `EncryptedPDFError` for encrypted PDFs unless
+  `ignoreEncryption` is set (we don't set it, we refuse them); `page.drawText(text, { x, y, size, font, color, opacity,
+  rotate })`; `page.getMediaBox()`; `font.widthOfTextAtSize()`; `StandardFonts.HelveticaBold` draws WinAnsi text only, so
+  the stamp is ASCII (usernames are `a-z 0-9 _ -`).
+- Rendered a stamped page with PyMuPDF (test only, not a dependency): the original text stays readable, the stamp is on top.

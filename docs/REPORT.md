@@ -194,8 +194,8 @@ Full list: [THREAT_MODEL.md, section 5](THREAT_MODEL.md#5-known-limits-honest-bo
 3. Keys for a pair of users are the same in both directions (random nonces keep this safe).
 4. Padding hides the exact size, not the size bucket. Timer messages keep an exact delete time (`expires_at`), which
    reveals when they were sent. The server still sees IP addresses while handling requests.
-5. Leak tracing is evidence, not proof: every member holds the mark key, retyping removes the mark, and only images
-   get a visible stamp.
+5. Leak tracing is evidence, not proof: every member holds the mark key, retyping removes the mark, and the visible
+   stamp on a saved PDF can be removed with a PDF editor. Channels accept only images and PDFs.
 6. Installing the app doesn't remove the need to trust the code our server sends.
 
 ### 7.6 Future work for workspaces

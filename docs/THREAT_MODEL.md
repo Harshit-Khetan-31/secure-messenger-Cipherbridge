@@ -114,8 +114,8 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
 12. **Same key in both directions.** For a pair of users, 1:1 and channel message keys are derived the same way in
     both directions. Random nonces keep this safe; separate keys per direction are future work.
 13. **Leak tracing is evidence, not proof.** Every member holds the key that makes the invisible marks, retyping or a
-    "remove invisible characters" tool removes them, and only images get a visible name stamp (other files download as
-    plain bytes with no mark). A photo of the screen can be cropped or retouched.
+    "remove invisible characters" tool removes them, and channels accept only images and PDFs: images are stamped on
+    screen, PDFs get the name on every page of the saved copy, which a PDF editor could remove. A photo of the screen can be cropped or retouched.
 14. **Installed app (PWA).** Installing `/v2/` doesn't change limit 2: the service worker only shows an offline page
     and never caches code, API answers or keys, so every start loads the code our server sends. That also means a fix
     reaches users on their next load.

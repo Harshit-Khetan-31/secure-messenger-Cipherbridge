@@ -32,6 +32,11 @@ const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;   // the server makes ids like this; anyt
 // server's limit (10 MB + 4 KB). Keep the 1 KB margin: a file of exactly 10 MB would pad to one block more.
 const MAX_FILE = 10 * 1024 * 1024 - 1024;
 const SHOWABLE = ["image/png", "image/jpeg", "image/gif", "image/webp"];   // shown with a watermark; no SVG
+// Channels share only files that can carry the viewer's name: images (stamped on screen) and PDFs (stamped on every page
+// before they are saved). Anything else is refused when sending AND when opening, so a modified app can't slip one in.
+const PDF_MIME = "application/pdf";
+const isPdf = (f) => f.mime === PDF_MIME && /\.pdf$/i.test(f.name);
+const ALLOWED_TEXT = "Channels share images (PNG, JPEG, GIF, WebP) and PDFs only, so every copy can carry the viewer's name.";
 const enc = (x) => encodeURIComponent(String(x));   // every id that goes into a URL
 
 let me = null;
@@ -690,10 +695,13 @@ async function sendFile(file) {
     if (!ch || !file) return;
     if (file.size > MAX_FILE) return toast("Files can be up to 10 MB.", "danger");
     if (file.size === 0) return toast("That file is empty.", "danger");
+    const kind = { name: cleanName(file.name), mime: String(file.type || "") };
+    if (!SHOWABLE.includes(kind.mime) && !isPdf(kind)) return toast(ALLOWED_TEXT, "danger");
     $("attachBtn").disabled = true;
     toast("Encrypting " + cleanName(file.name) + " on this device…");
     try {
         const bytes = new Uint8Array(await file.arrayBuffer());
+        if (isPdf(kind) && !looksLikePdf(bytes)) { bytes.fill(0); return toast("That file says it is a PDF but isn't one.", "danger"); }
         const sealed = Crypto.encryptFile(bytes);
         bytes.fill(0);
         // Only the ciphertext is uploaded. The key goes to each member inside their own encrypted envelope.
@@ -724,19 +732,79 @@ async function openFile(item) {
     }
     if (bytes.length !== f.size) return toast("This file isn't the size the sender said. It wasn't opened.", "danger");
     if (SHOWABLE.includes(f.mime)) return showWatermarked(f, bytes);
-    if (/\.(exe|bat|cmd|com|js|jse|vbs|vbe|wsf|hta|lnk|ps1|msi|scr|jar|apk)$/i.test(f.name)) {
-        const ok = await confirmDialog({ title: "Save a program?", danger: true, ok: "Save anyway",
-            text: f.name + " is a program or script. Encryption proves who sent it, not that it's safe. Only save it if you expected it." });
-        if (!ok) return;
+    if (isPdf(f)) return saveStampedPdf(f, bytes);
+    // Anything else came from an old version or a modified app: refuse it rather than save it without a stamp.
+    bytes.fill(0);
+    toast("This file type isn't allowed in channels, so it wasn't opened. " + ALLOWED_TEXT, "danger");
+}
+
+const looksLikePdf = (b) => b.length > 5 && String.fromCharCode(...b.subarray(0, 5)) === "%PDF-";
+
+// pdf-lib (MIT, /shared/vendor/pdf-lib.min.js, about 500 KB) is loaded only the first time someone opens a PDF.
+let pdfLibLoading = null;
+function loadPdfLib() {
+    if (window.PDFLib) return Promise.resolve(window.PDFLib);
+    if (!pdfLibLoading) {
+        pdfLibLoading = new Promise((ok, fail) => {
+            const s = el("script", { src: "/shared/vendor/pdf-lib.min.js" });
+            s.onload = () => (window.PDFLib ? ok(window.PDFLib) : fail(new Error("PDF library missing")));
+            s.onerror = () => { pdfLibLoading = null; fail(new Error("PDF library didn't load")); };
+            document.head.append(s);
+        });
     }
-    // Other files are saved as plain bytes (never opened as a web page). They carry no watermark.
-    const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-    const a = el("a", { href: url, download: f.name });
+    return pdfLibLoading;
+}
+
+// Saves a copy of the PDF with the viewer's name and the time stamped on every page (faint diagonal lines, one clear line
+// across the middle, and a footer), so a leaked copy shows whose it was. Honest limit: unlike the image view, this is a file
+// on disk, and someone with a PDF editor could remove the stamp; it deters and traces casual leaks, it can't stop them.
+async function saveStampedPdf(f, bytes) {
+    if (!looksLikePdf(bytes)) { bytes.fill(0); return toast("This file says it is a PDF but isn't one. It wasn't opened.", "danger"); }
+    let L;
+    try { L = await loadPdfLib(); } catch (e) { return toast("The PDF stamper didn't load. Check your connection and try again.", "danger"); }
+    let doc;
+    try {
+        doc = await L.PDFDocument.load(bytes);   // password-protected PDFs throw here: we can't stamp them, so we refuse them
+    } catch (e) {
+        bytes.fill(0);
+        const locked = e && e.name === "EncryptedPDFError";
+        return toast(locked ? "This PDF is password-protected, so it can't be stamped with your name. It wasn't opened."
+                            : "This PDF is damaged and couldn't be stamped. It wasn't opened.", "danger");
+    }
+    bytes.fill(0);
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, "0");
+    // Plain ASCII only: the built-in PDF font can't draw every character, and usernames are a-z 0-9 _ - anyway.
+    const stamp = me + " | " + d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+    const font = await doc.embedFont(L.StandardFonts.HelveticaBold);
+    const red = L.rgb(0.78, 0.12, 0.12);
+    for (const page of doc.getPages()) {
+        const box = page.getMediaBox();
+        const { x: X, y: Y, width: W, height: H } = box;
+        // 1. Faint diagonal lines over the whole page.
+        const size = Math.max(10, Math.min(W, H) / 30);
+        const step = font.widthOfTextAtSize(stamp, size) + size * 3;
+        for (let y = Y - W; y < Y + H + W; y += size * 5) {
+            for (let x = X - H; x < X + W + H; x += step) {
+                page.drawText(stamp, { x, y, size, font, color: red, opacity: 0.18, rotate: L.degrees(30) });
+            }
+        }
+        // 2. One clear line across the middle that always fits.
+        let mid = Math.min(W, H) / 12;
+        const wMid = font.widthOfTextAtSize(stamp, mid);
+        if (wMid > W * 0.9) mid = mid * (W * 0.9) / wMid;
+        page.drawText(stamp, { x: X + (W - font.widthOfTextAtSize(stamp, mid)) / 2, y: Y + H / 2, size: mid, font, color: red, opacity: 0.4 });
+        // 3. A small footer, readable even when the page is printed.
+        page.drawText("Copy for " + stamp + " - Secure Messenger", { x: X + 12, y: Y + 10, size: 8, font, color: red, opacity: 0.8 });
+    }
+    const out = await doc.save();
+    const url = URL.createObjectURL(new Blob([out], { type: PDF_MIME }));
+    const a = el("a", { href: url, download: f.name.replace(/\.pdf$/i, "") + " (" + me + ").pdf" });
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    toast("Decrypted and saved " + f.name + ". Only images get a visible name stamp.");
+    toast("Decrypted and saved " + f.name + " with your name stamped on every page.");
 }
 
 // Draws an image with the viewer's name stamped across it, so a photo or screenshot of it shows whose copy it was.
