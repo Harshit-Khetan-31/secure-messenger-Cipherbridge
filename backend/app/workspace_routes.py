@@ -8,11 +8,13 @@ See contracts/API.md ("Workspaces and channels").
 """
 
 import hashlib
+import hmac
+import re
 import secrets
 from typing import List, Optional
 
 from fastapi.concurrency import run_in_threadpool
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
 from . import auth, database, storage
@@ -248,15 +250,42 @@ async def upload_file(request: Request, channel: str = Query(..., pattern=ID), u
         chunks.append(chunk)
     if size == 0:
         raise HTTPException(status_code=400, detail="Empty file")
+    await run_in_threadpool(_purge_expired_files)          # old files free their space before the limit is checked
     if wdb.channel_file_bytes(channel) + size > wdb.MAX_CHANNEL_FILE_BYTES:
         raise HTTPException(status_code=413, detail="This channel has reached its file storage limit")
-    file_id = await run_in_threadpool(wdb.add_file, channel, size)
+    delete_token = secrets.token_urlsafe(32)
+    file_id = await run_in_threadpool(wdb.add_file, channel, size, hashlib.sha256(delete_token.encode()).hexdigest())
     await run_in_threadpool(store.put, file_id, b"".join(chunks))   # disk write off the event loop
-    return {"id": file_id, "size": size}
+    # The delete token goes only to the uploader (it is never put in the members' envelopes).
+    return {"id": file_id, "size": size, "delete_token": delete_token, "keep_days": wdb.FILE_KEEP_DAYS}
+
+
+def _purge_expired_files():
+    for file_id in wdb.take_expired_files():
+        try:
+            store.delete(file_id)
+        except Exception:            # a blob that is already gone must not stop the rest
+            pass
+
+
+@router.delete("/files/{file_id}")
+def delete_file(file_id: str, user: str = Depends(require_user),
+                x_delete_token: str = Header(default="", max_length=100)):
+    """Only the uploader (who holds the delete token) can delete. Wrong token and unknown file give the same 404."""
+    if not re.match(ID, file_id):
+        raise _404()
+    stored = wdb.file_delete_hash(file_id)
+    given = hashlib.sha256(x_delete_token.encode()).hexdigest()
+    if not stored or not x_delete_token or not hmac.compare_digest(stored, given):
+        raise _404()
+    if wdb.remove_file(file_id):
+        store.delete(file_id)
+    return {"status": "ok", "deleted": True}
 
 
 @router.get("/files/{file_id}")
 def download_file(file_id: str, user: str = Depends(require_user)):
+    _purge_expired_files()
     ch_id = wdb.file_channel(file_id)
     if not ch_id or not wdb.is_channel_member(ch_id, user):
         raise _404()

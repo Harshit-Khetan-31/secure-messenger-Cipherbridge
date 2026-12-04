@@ -580,8 +580,10 @@ function renderItem(item, lastFrom) {
     const label = item.dir === "out" ? "Encrypted for " + item.n + " member" + (item.n === 1 ? "" : "s") : "Encrypted, signed by " + item.from;
     const bubble = item.file
         ? el("div", { class: "bubble file-bubble" }, icon("clip"),
-            el("div", { class: "file-info" }, el("strong", { text: item.file.name }), el("span", { text: sizeLabel(item.file.size) })),
-            el("button", { class: "btn btn-quiet", onclick: () => openFile(item) }, el("span", { text: "Open" })))
+            el("div", { class: "file-info" }, el("strong", { text: item.file.name }),
+                el("span", { text: item.gone ? "Deleted from the server" : sizeLabel(item.file.size) })),
+            item.gone ? null : el("button", { class: "btn btn-quiet", onclick: () => openFile(item) }, el("span", { text: "Open" })),
+            item.del && !item.gone ? el("button", { class: "btn btn-quiet", onclick: () => deleteFile(item) }, el("span", { text: "Delete" })) : null)
         : el("div", { class: "bubble", text: item.text });
     return el("div", { class: "msg " + item.dir },
         item.dir === "in" && item.from !== lastFrom ? el("div", { class: "from", text: item.from }) : null,
@@ -707,11 +709,12 @@ async function sendFile(file) {
         // Only the ciphertext is uploaded. The key goes to each member inside their own encrypted envelope.
         const up = await api(`/api/files?channel=${enc(ch.id)}`, { method: "POST", body: sealed.blob, headers: { "Content-Type": "application/octet-stream" } });
         if (!up.ok) return toast("Not sent. " + await readError(up), "danger");
-        const { id } = await up.json();
+        const { id, delete_token: del } = await up.json();
         const meta = { id, name: cleanName(file.name), size: file.size, mime: String(file.type || "").slice(0, 100), key: sealed.keyB64, hash: sealed.hashB64 };
         const r = await fanOut(ch.id, () => ({ t: "file", ...meta }));
         if (!r) return;
-        addToChannel(ch.id, { dir: "out", file: meta, ts: r.ts, n: r.n });
+        // The delete token stays in this device's vault only; the members' envelopes carry just `meta`.
+        addToChannel(ch.id, { dir: "out", file: meta, del: typeof del === "string" ? del : null, ts: r.ts, n: r.n });
         reportSkipped(ch.id, r.skipped);
         vault.save();
     } finally {
@@ -720,10 +723,25 @@ async function sendFile(file) {
     }
 }
 
+// Only the uploader can delete a file from the server (they hold its delete token). Members who already saved a copy
+// keep it: deleting stops new downloads, it can't take back a file someone already opened.
+async function deleteFile(item) {
+    const ok = await confirmDialog({ title: "Delete " + item.file.name + "?", danger: true, ok: "Delete",
+        text: "It is removed from the server, so members can't open it any more. Anyone who already opened or saved it keeps their copy." });
+    if (!ok) return;
+    const resp = await api(`/api/files/${enc(item.file.id)}`, { method: "DELETE", headers: { "X-Delete-Token": item.del } });
+    if (!resp.ok && resp.status !== 404) return toast(await readError(resp), "danger");
+    item.gone = true;
+    delete item.del;
+    vault.save();
+    if (openCh) renderThread();
+    toast("Deleted from the server.");
+}
+
 async function openFile(item) {
     const f = item.file;
     const resp = await api(`/api/files/${enc(f.id)}`);
-    if (!resp.ok) return toast(resp.status === 404 ? "This file is gone, or you're no longer in the channel." : await readError(resp), "danger");
+    if (!resp.ok) return toast(resp.status === 404 ? "This file is gone (deleted by its sender, or older than 30 days), or you're no longer in the channel." : await readError(resp), "danger");
     let bytes;
     try {
         bytes = Crypto.decryptFile(new Uint8Array(await resp.arrayBuffer()), f.key, f.hash);

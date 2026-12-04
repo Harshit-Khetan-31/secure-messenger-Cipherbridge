@@ -21,6 +21,7 @@ INVITE_USES = 50
 MAX_WS_MEMBERS = 200
 MAX_WAITING_PER_RECIPIENT = 1000            # channel messages waiting in one person's inbox
 MAX_CHANNEL_FILE_BYTES = 200 * 1024 * 1024  # total encrypted files stored for one channel
+FILE_KEEP_DAYS = 30                         # encrypted files are deleted from the server after this many days
 
 
 def new_id() -> str:
@@ -106,6 +107,11 @@ def init_workspace_tables():
                 FOREIGN KEY (ch_id) REFERENCES channels(id) ON DELETE CASCADE
             );
         """)
+        # Audit fix: files can be deleted by whoever uploaded them. The uploader's name is NOT stored (channel rows keep
+        # no sender); the upload answer gives a random delete token and only its SHA-256 hash is kept, like sessions.
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(files)").fetchall()]
+        if "delete_hash" not in cols:
+            conn.execute("ALTER TABLE files ADD COLUMN delete_hash TEXT NULL")
     conn.close()
 
 
@@ -381,13 +387,37 @@ def delete_channel_message(msg_id: int, recipient: str) -> bool:
 
 # ---------- files (ciphertext lives in storage.py; only the size and channel are kept here) ----------
 
-def add_file(ch_id: str, size: int) -> str:
+def add_file(ch_id: str, size: int, delete_hash: str) -> str:
     file_id = new_id()
     conn = get_db_connection()
     with conn:
-        conn.execute("INSERT INTO files (id, ch_id, size) VALUES (?, ?, ?)", (file_id, ch_id, size))
+        conn.execute("INSERT INTO files (id, ch_id, size, delete_hash) VALUES (?, ?, ?, ?)", (file_id, ch_id, size, delete_hash))
     conn.close()
     return file_id
+
+
+def file_delete_hash(file_id: str) -> Optional[str]:
+    row = _one("SELECT delete_hash FROM files WHERE id = ?", (file_id,))
+    return row["delete_hash"] if row else None
+
+
+def remove_file(file_id: str) -> bool:
+    conn = get_db_connection()
+    with conn:
+        n = conn.execute("DELETE FROM files WHERE id = ?", (file_id,)).rowcount
+    conn.close()
+    return n == 1
+
+
+def take_expired_files() -> List[str]:
+    """Removes the rows of files older than FILE_KEEP_DAYS and returns their ids, so the caller deletes the blobs."""
+    conn = get_db_connection()
+    with conn:
+        ids = [r["id"] for r in conn.execute(
+            "SELECT id FROM files WHERE datetime(created_at) <= datetime('now', ?)", (f"-{int(FILE_KEEP_DAYS)} days",)).fetchall()]
+        conn.executemany("DELETE FROM files WHERE id = ?", [(i,) for i in ids])
+    conn.close()
+    return ids
 
 
 def file_channel(file_id: str) -> Optional[str]:

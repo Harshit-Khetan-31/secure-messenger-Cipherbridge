@@ -15,10 +15,11 @@ gets ciphertext; the key and a BLAKE2b hash of the blob travel inside each membe
 
 import base64
 import os
+import sqlite3
 import sys
 import uuid
 import requests
-from client_sim import ClientV1, ClientV2, SERVER_BASE, read_db_messages, run_crypto_helper
+from client_sim import ClientV1, ClientV2, DB_PATH, SERVER_BASE, read_db_messages, run_crypto_helper
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAPER = b"QUESTION PAPER - SET B - Q1: explain X25519. Q2: what is a nonce?"
@@ -97,10 +98,36 @@ def test_v2():
         "blob_b64": base64.b64encode(stored).decode(),
         "key": base64.b64encode(os.urandom(32)).decode(), "hash": f["hash"]}).get("ok")
 
+    # Files must not stay on the server forever (audit: messages were deleted, files never were).
+    up = requests.post(f"{S}/api/files?channel={ch}", data=b"x" * 64,
+                       headers={**H(admin), "Content-Type": "application/octet-stream"}).json()
+    del_id, del_token = up["id"], up.get("delete_token", "")
+    checks["upload gives the uploader a delete token"] = len(del_token) >= 40
+    codes = [requests.delete(f"{S}/api/files/{del_id}", headers={**H(bob), "X-Delete-Token": t}).status_code
+             for t in ("", "guess-" + del_token)]
+    checks["a member without the token can't delete it (404)"] = codes == [404, 404] and \
+        requests.get(f"{S}/api/files/{del_id}", headers=H(bob)).status_code == 200
+    gone = requests.delete(f"{S}/api/files/{del_id}", headers={**H(admin), "X-Delete-Token": del_token}).status_code == 200
+    checks["the uploader deletes it: download 404 and the blob is gone"] = gone and \
+        requests.get(f"{S}/api/files/{del_id}", headers=H(bob)).status_code == 404 and _blob_missing(store, del_id)
+    # A file older than 30 days is deleted (made old here by moving its date back in the database).
+    with sqlite3.connect(DB_PATH) as db:
+        db.execute("UPDATE files SET created_at = datetime('now', '-31 days') WHERE id = ?", (other_id,))
+    checks["a file older than 30 days is deleted, blob too"] = \
+        requests.get(f"{S}/api/files/{other_id}", headers=H(bob)).status_code == 404 and _blob_missing(store, other_id)
+
     failed = [k for k, ok in checks.items() if not ok]
     if failed:
         print("  [file storage] checks that failed:", ", ".join(failed))
     return "only ciphertext, tamper caught" if not failed else "file exposed"
+
+
+def _blob_missing(store, file_id):
+    try:
+        store.get(file_id)
+        return False
+    except Exception:
+        return True
 
 
 def run():

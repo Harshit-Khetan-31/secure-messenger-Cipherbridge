@@ -77,8 +77,9 @@ Channels live inside a workspace and have their own member list. Rules the serve
 | POST | `/api/channels/{ch_id}/messages` | channel member | `{"items":[{"recipient","payload": str(1..65536)}](1..50), "ttl_seconds"?: int(0..604800)}` | 201 `{"count"}`. Every recipient must be a channel member, not you, no duplicates. 400 / 404 / 413 if all payloads together are over 1 MB / 429 (60/min per user, or a recipient already has 1000 unread channel messages) |
 | GET | `/api/channels/inbox` | yes | none | 200 `{"messages":[{"id","channel_id","payload","created_at"}]}` (yours, from channels you are still in, expired ones removed) |
 | DELETE | `/api/channels/messages/{id}` | recipient | none | 200 `{"status":"ok","deleted":true}` / 404 if missing or not yours |
-| POST | `/api/files?channel={ch_id}` | channel member | raw bytes, `Content-Type: application/octet-stream`, max 10 MB (already encrypted by the app) | 201 `{"id","size"}` / 404 / 413 too big, or the channel's 200 MB file limit is reached / 429 (20/min per user) |
+| POST | `/api/files?channel={ch_id}` | channel member | raw bytes, `Content-Type: application/octet-stream`, max 10 MB (already encrypted by the app) | 201 `{"id","size","delete_token","keep_days":30}` (the token goes only to the uploader; the server keeps its SHA-256) / 404 / 413 too big, or the channel's 200 MB file limit is reached / 429 (20/min per user) |
 | GET | `/api/files/{file_id}` | member of the file's channel | none | 200 raw bytes (`application/octet-stream`) / 404 |
+| DELETE | `/api/files/{file_id}` | yes + header `X-Delete-Token` from the upload | none | 200 `{"status":"ok","deleted":true}` / 404 for a wrong token or unknown file (same answer). Files are also deleted automatically after 30 days. |
 
 ## v1 endpoints (`/api/v1`, insecure on purpose)
 | Method | Path | Body | Response |

@@ -155,6 +155,13 @@ with sync_playwright() as p:
     # A file that only claims to be a PDF is refused on send.
     a.set_input_files("#fileInput", {"name": "fake.pdf", "mimeType": "application/pdf", "buffer": b"MZ not a pdf at all"})
     expect(a.locator(".toast", has_text="isn't one")).to_be_visible(timeout=5000)
+    # The uploader deletes the PDF from the server: cat can't open it any more. Members never see a Delete button.
+    assert c.locator(".msg.in .file-bubble", has_text="answers.pdf").locator("button", has_text="Delete").count() == 0
+    a.locator(".msg.out .file-bubble", has_text="answers.pdf").locator("button", has_text="Delete").click()
+    expect(a.locator("#confirmDialog")).to_be_visible(); a.click("#confirmOk")
+    expect(a.locator(".msg.out .file-bubble", has_text="Deleted from the server")).to_be_visible(timeout=5000)
+    c.locator(".msg.in .file-bubble", has_text="answers.pdf").locator("button", has_text="Open").click()
+    expect(c.locator(".toast", has_text="This file is gone")).to_be_visible(timeout=5000)
     print("7b image opened with name stamp; PDF saved with the name on every page; .txt and fake PDF refused")
 
     # Leak tracing: cat copies her copy of the admin's message; the admin checks it

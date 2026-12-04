@@ -262,3 +262,10 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   recipient has 1000 unexpired messages waiting; GET inbox returns at most 500 (v1 unchanged on purpose). New attack 19
   test_inbox_flood.py (fills the inbox to 995 directly in the DB to test the cap fast): fails on the previous commit,
   passes now. Suite 19/19 PASS, 1:1 browser test passes. Doc counts 18 -> 19 still to update after the remaining fixes.
+- 2026-12-04 audit fix 2 (files never deleted): files expire after 30 days (rows + blobs purged on upload/download, before
+  the 200 MB channel cap is checked) and the uploader can delete one (DELETE /api/files/{id} with the delete token from
+  the upload; only its SHA-256 is stored, the uploader's name is not; wrong token = 404). App: "Delete" button on your
+  own files, "Deleted from the server" afterwards, members see "file is gone". Attack 13 extended (token, other member
+  can't delete, blob gone, 31-day-old file purged): fails on the previous commit, passes now. Browser test e2e_workspace
+  deletes a PDF and checks the member can't open it. Suite 19/19 PASS. Also explained the "rare 400" in the workspace
+  test: it is the server's expected "member list changed" answer in step 9b, which the app handles by reloading.
