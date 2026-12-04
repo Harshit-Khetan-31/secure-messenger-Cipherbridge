@@ -274,3 +274,8 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   has the mark even when an app sends it: fails on the previous commit, passes now. Honest limit added to THREAT_MODEL 4:
   the exact delete time still shows which messages have a timer (only sensitive ones do). THREAT_MODEL 6 and 17 updated
   for fixes 1-3.
+- 2026-12-04 audit fix 5 (🔒SM2 replay memory): openSm2 refuses texts whose signed timestamp is over 30 days old or over
+  an hour in the future; tgSeen keeps [number, time] for 30 days (old number-only entries migrate), max 5000 per contact
+  with a time floor for dropped ones (was: last 1000 numbers, then forgotten). New browser test e2e_sm2.py (open once,
+  replay blocked, a 31-day-old genuine text refused): fails on the previous commit, passes now. PROTOCOL updated with
+  the limit: a new vault can open a genuine text from the last 30 days once more.

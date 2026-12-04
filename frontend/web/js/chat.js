@@ -845,6 +845,10 @@ async function openPasted() {
     }
 }
 
+const SM2_MAX_AGE_MS = 30 * 24 * 3600 * 1000;    // 🔒SM2 texts older than this are refused (see the age check)
+const SM2_CLOCK_SLACK_MS = 60 * 60 * 1000;        // the sender's clock may be up to an hour ahead of ours
+const SM2_MAX_REMEMBERED = 5000;                  // opened numbers kept per contact (30 days of them, normally)
+
 // Runs every check on a pasted 🔒SM2 message, then decrypts it into the chat history.
 // Returns { ok, text, peer?, review? }. Never shows text that failed a check.
 export async function openSm2(pasted) {
@@ -875,15 +879,36 @@ export async function openSm2(pasted) {
         Crypto.scrub(messageKey);
     }
 
-    // 2. Replay check: Telegram messages can be opened in any order, so we remember every number already opened.
+    // 2. Age check: 🔒SM2 texts stay in Telegram history for ever, so a very old genuine one could be forwarded again
+    //    later, after this device forgot it had opened it. The time is in the signed header (checked above).
+    const now = Date.now();
+    if (!Number.isFinite(header.timestamp) || header.timestamp < now - SM2_MAX_AGE_MS) {
+        plaintext = null;
+        return { ok: false, text: "This message is older than 30 days, so it wasn't opened: an old copy could be a replay. Ask " + sender + " to send it again." };
+    }
+    if (header.timestamp > now + SM2_CLOCK_SLACK_MS) {
+        plaintext = null;
+        return { ok: false, text: "This message is dated in the future. Check this device's clock, then try again." };
+    }
+
+    // 3. Replay check: Telegram messages can be opened in any order, so we remember every number opened in the last
+    //    30 days (with its time). Older ones are refused by the age check, so forgetting them is safe. If one contact
+    //    ever has more than SM2_MAX_REMEMBERED, the oldest are dropped and anything not newer than them is refused.
     const d = vault.data();
-    const opened = d.tgSeen[sender] || (d.tgSeen[sender] = []);
-    if (opened.includes(header.counter)) {
+    const opened = (d.tgSeen[sender] || []).map((e) => (Array.isArray(e) ? e : [e, now]));   // old vaults: numbers only
+    const floors = d.tgFloor || (d.tgFloor = {});
+    if (opened.some((e) => e[0] === header.counter) || header.timestamp <= (floors[sender] || 0)) {
         plaintext = null; // a genuine copy, but not new: don't show it again as if it were
         return { ok: false, text: "Replay blocked: you already opened message number " + header.counter + " from " + sender + ". A copy can't be accepted twice." };
     }
-    opened.push(header.counter);
-    if (opened.length > 1000) opened.splice(0, opened.length - 1000);
+    opened.push([header.counter, header.timestamp]);
+    let kept = opened.filter((e) => e[1] >= now - SM2_MAX_AGE_MS);
+    if (kept.length > SM2_MAX_REMEMBERED) {
+        kept.sort((x, y) => x[1] - y[1]);
+        const dropped = kept.splice(0, kept.length - SM2_MAX_REMEMBERED);
+        floors[sender] = Math.max(floors[sender] || 0, ...dropped.map((e) => e[1]));
+    }
+    d.tgSeen[sender] = kept;
     vault.addHistory(sender, { dir: "in", text: plaintext, ts: header.timestamp, wire: JSON.stringify(env), via: "telegram" });
     vault.save();
     return { ok: true, peer: sender, text: "Opened message " + header.counter + " from " + sender + "." };

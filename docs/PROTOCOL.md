@@ -241,6 +241,10 @@ the user writes the message in our app, the app seals it, and only the sealed te
 4. Check the Ed25519 signature and the Poly1305 tag. Any change to the text fails here ("tamper check").
 5. Replay check: Telegram messages can be opened in any order, so the client keeps the list of message numbers
    it has already opened from each contact (`tgSeen` in the encrypted vault). A number seen before is refused.
+   Since the audit fix a text is also refused when its signed `timestamp` is more than 30 days old (or more than an hour
+   in the future), and the list keeps each number with its time for those 30 days, so it no longer forgets after 1000
+   messages. Limit: a NEW vault (another device, or keys restored from the phrase) starts with an empty list, so a
+   genuine text from the last 30 days can be opened once more there; older ones can't.
 
 The two routes can't be mixed up: the inbox refuses any envelope with a `channel` field, and the paste box refuses
 any envelope without `channel: "telegram"`. Both routes share one counter per contact, so a message number, and so
