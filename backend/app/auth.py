@@ -133,13 +133,26 @@ class RateLimiter:
                 )
             hits.append(now)
 
+    def full(self, key: str) -> bool:
+        """True when the next hit() for this key would be refused (nothing is counted)."""
+        now = time.monotonic()
+        with self._lock:
+            hits = self._hits[key]
+            while hits and now - hits[0] > self.window:
+                hits.popleft()
+            return len(hits) >= self.limit
+
 
 # Login: 5 tries per minute for one username from one IP (stops password guessing).
 login_limiter = RateLimiter(limit=5)
 # Register: 30 sign-ups per minute per IP (stops mass account creation, lets the attack suite run).
 register_limiter = RateLimiter(limit=30)
-# Telegram login: 30 per minute per IP. Sharing: 20 per minute per user (each share calls Telegram).
-telegram_limiter = RateLimiter(limit=30)
+# Telegram login: the signature is checked FIRST (it is cheap). Bad signatures: 30 per minute per address; they only
+# slow down whoever sends junk. Good ones: 10 per minute per Telegram account. Before, every request counted against the
+# address, and on the internet that address is the host's proxy, so 30 junk requests a minute locked out EVERY user.
+# Sharing: 20 per minute per user (each share calls Telegram).
+telegram_bad_limiter = RateLimiter(limit=30)
+telegram_user_limiter = RateLimiter(limit=10)
 share_limiter = RateLimiter(limit=20)
 
 
@@ -154,6 +167,9 @@ def client_ip(request: Request) -> str:
 # - Login: 10 wrong-or-right tries per minute for one username, from anywhere (stops password guessing on one account;
 #   the price is that someone can slow down a victim's sign-in for a minute, which is the lesser harm).
 # - Register: 60 new accounts per minute in total (stops a script from filling the database).
+# - Register: 60 new accounts per minute in total (stops a script from filling the database). Only real new accounts
+#   count, and the per-address limit is skipped (on the host it is the proxy, so it would block every visitor).
+#   Honest limit: a script that creates 60 accounts a minute still blocks sign-up for that minute; a CAPTCHA would fix it.
 login_user_limiter = RateLimiter(limit=10)
 register_total_limiter = RateLimiter(limit=60)
 PUBLIC_MODE = os.environ.get("PUBLIC_MODE") == "1"

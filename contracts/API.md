@@ -15,7 +15,9 @@ There are two separate API paths:
 
 Error codes: `401` = missing, wrong or expired token (or wrong username/password), `403` = not yours, `404` = not found,
 `409` = username taken, `422` = bad body, `429` = too many attempts (login: 5/min per IP + username; register: 30/min per IP;
-Telegram login: 30/min per IP; Telegram share: 20/min per user), `502` = Telegram refused or couldn't be reached, `503` = Telegram not set up.
+Telegram login: 10/min per Telegram account, and bad signatures 30/min per IP (only bad ones are ever refused by that);
+Telegram share: 20/min per user; PUBLIC_MODE adds login 10/min per username and 60 NEW accounts/min in total, where
+failed sign-ups don't count and the per-IP register limit is skipped because behind the host's proxy it is shared), `502` = Telegram refused or couldn't be reached, `503` = Telegram not set up.
 
 Names starting with `tg_` are reserved for Telegram accounts (`tg_<telegram user id>`): `/api/register` and `/api/v1/register` refuse them (400)
 and `/api/login` always answers 401 for them.

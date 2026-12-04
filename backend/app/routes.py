@@ -75,13 +75,18 @@ class MessageSendRequest(BaseModel):
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(req: AccountRequest, request: Request, background: BackgroundTasks):
     """Creates an account with an Argon2id password hash and logs it in."""
-    auth.register_limiter.hit(auth.client_ip(request))
     if auth.PUBLIC_MODE:
-        auth.register_total_limiter.hit("all")
+        # Only real new accounts count (see auth.py): failed tries can't use up everyone's sign-ups.
+        if auth.register_total_limiter.full("all"):
+            auth.register_total_limiter.hit("all")      # raises the 429
+    else:
+        auth.register_limiter.hit(auth.client_ip(request))
     if req.username.startswith(TELEGRAM_PREFIX):
         raise HTTPException(status_code=400, detail="Names starting with tg_ are reserved for Telegram accounts")
     if not database.create_account(req.username, auth.hash_password(req.password)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is taken")
+    if auth.PUBLIC_MODE:
+        auth.register_total_limiter.hit("all")
     if req.email:
         _start_email_verify(req.username, req.email, background)
     return auth.new_session(req.username)
@@ -277,14 +282,17 @@ def telegram_login(req: TelegramAuthRequest, request: Request):
     Logs in a Telegram user. The Mini App sends the raw Telegram.WebApp.initData string. The server checks
     Telegram's signature (telegram_auth.py) and takes the user id ONLY from that signed data.
     """
-    auth.telegram_limiter.hit(auth.client_ip(request))
     token = _bot_token()
     if not token:
         raise HTTPException(status_code=503, detail="Telegram login is not set up on this server")
     try:
         tg_user = telegram_auth.validate_init_data(req.init_data, token)
     except telegram_auth.InvalidInitData as e:
+        # Only bad signatures count against the address, and only bad requests are ever refused by it (429 instead of
+        # 401 once there are too many). A good signature never looks at this limit, so junk can't lock real users out.
+        auth.telegram_bad_limiter.hit(auth.client_ip(request))
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
+    auth.telegram_user_limiter.hit(str(tg_user["id"]))
 
     username = telegram_auth.username_for(tg_user["id"])
     new_account = False

@@ -26,6 +26,16 @@ from client_sim import SERVER_BASE
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBHOOK_SECRET = "attack-lab-webhook-secret-not-real"
+# A made-up bot token (the real one is never read). The bot itself stays off: no https address is set.
+import json, secrets  # noqa: E402
+sys.path.insert(0, REPO_ROOT)
+from backend.app.telegram_auth import sign_init_data  # noqa: E402
+TEST_TOKEN = f"{secrets.randbelow(10**9)}:{secrets.token_urlsafe(26)}"
+
+
+def _init_data(tg_id):
+    return sign_init_data({"auth_date": str(int(time.time())), "query_id": "AAH" + secrets.token_hex(6),
+                           "user": json.dumps({"id": tg_id, "first_name": "T"}, separators=(",", ":"))}, TEST_TOKEN)
 
 
 def test_v1():
@@ -47,7 +57,7 @@ def _start_public_server(port, tmpdir):
         "PUBLIC_MODE": "1",
         "LAB_MODE": "1",                          # a careless admin: the public switch must still win
         "TELEGRAM_WEBHOOK_SECRET": WEBHOOK_SECRET,
-        "TELEGRAM_BOT_TOKEN": "",                 # blank on purpose: never talk to the real bot
+        "TELEGRAM_BOT_TOKEN": TEST_TOKEN,         # made up: checks signatures only; the bot stays off (no https address)
         "MINIAPP_URL": "",
         "FILE_STORAGE": "local",
         "MESSENGER_DB_PATH": os.path.join(tmpdir, "public_test.db"),
@@ -94,6 +104,21 @@ def test_v2():
             codes = [requests.post(base + "/api/login", json={"username": "pubtest_user", "password": f"wrong guess {i}!!"},
                                    headers={"X-Forwarded-For": f"10.9.8.{i}"}, timeout=30).status_code for i in range(14)]
             checks["password guessing with fake addresses is limited"] = 429 in codes
+            # On the host every visitor arrives through the same proxy address. Junk from that address must not lock
+            # real people out (found by the audit: 30 junk Telegram logins a minute blocked every Mini App user).
+            junk = [requests.post(base + "/api/tg/auth", json={"init_data": "user=%7B%22id%22%3A1%7D&hash=00"},
+                                  timeout=10).status_code for _ in range(35)]
+            checks["junk Telegram logins are refused"] = set(junk) <= {401, 429} and 429 in junk
+            checks["a real Telegram user still gets in after the junk"] = requests.post(
+                base + "/api/tg/auth", json={"init_data": _init_data(777000111)}, timeout=30).status_code == 200
+            one = [requests.post(base + "/api/tg/auth", json={"init_data": _init_data(777000222)}, timeout=30).status_code
+                   for _ in range(12)]
+            checks["one Telegram account can't log in endlessly (429)"] = 429 in one
+            for i in range(35):                     # failed sign-ups (name taken) from the same address
+                requests.post(base + "/api/register", json={"username": "pubtest_user", "password": "x" * 12}, timeout=30)
+            checks["failed sign-ups don't block a real visitor's sign-up"] = requests.post(
+                base + "/api/register", json={"username": "pubtest_new", "password": "a long test password 456"},
+                timeout=30).status_code in (200, 201)
             failed = [k for k, ok in checks.items() if not ok]
             if failed:
                 print("  [public mode] checks that failed:", ", ".join(failed))

@@ -252,3 +252,9 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   inbox cap (channels do); files never deleted (messages are); /api/tg/auth + register limited per proxy IP only in public
   mode; 1:1 rows store is_sensitive in the clear; 🔒SM2 replay list capped at 1000 and wiped on a new vault; Mini App PIN 6 vs
   password 8.
+- 2026-12-04 audit fix 3 (Telegram + sign-up limits): /api/tg/auth checks the signature first; only bad signatures count
+  against the address (30/min, and only bad requests get the 429); good ones are limited 10/min per Telegram account.
+  PUBLIC_MODE sign-up: per-IP limit skipped (shared proxy), the 60/min total counts only real new accounts. Attack 16
+  (test_public_mode) adds: 35 junk Telegram logins then a real one gets in; one account spamming gets 429; 35 failed
+  sign-ups then a real sign-up works. Fails on the previous commit, passes now. Suite 18/18 PASS. Limit: a script making
+  60 real accounts a minute still blocks sign-up for that minute (CAPTCHA = future work).
