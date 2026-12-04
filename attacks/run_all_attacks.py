@@ -39,6 +39,7 @@ import test_metadata
 import test_public_mode
 import test_password_reset
 import test_recovery
+import test_inbox_flood
 
 SERVER_URL = os.environ.get("SERVER_BASE", "http://127.0.0.1:8000")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -94,6 +95,7 @@ def run_suite():
         test_public_mode,
         test_password_reset,
         test_recovery,
+        test_inbox_flood,
     ]
 
     results = []
@@ -212,6 +214,10 @@ def write_results_markdown(results):
         f.write("\n### Attack 18: Steal or Abuse the Recovery Copy of the Keys\n")
         f.write("- **Client v1 Result**: `plaintext readable`. v1 has no keys; its messages sit in the database as plain text, so a stolen database already says everything.\n")
         f.write("- **Client v2 Defense**: `recovery copy protected`. The browser locks the private keys with an 8-word recovery phrase (2048-word list, 88 bits, chosen with libsodium's `randombytes_uniform`) using Argon2id and XChaCha20-Poly1305, and the server stores only that ciphertext. The test checks: the database holds neither the private key nor the phrase words; no login gets 401; Mallory's login can only read and write her own copy, never Alice's; a wrong phrase, someone else's phrase and a changed copy all fail; after a password reset (through the email link) the phrase gives back the SAME public keys the server already has, so contacts see no \"key changed\"; an attacker who controls the email still can't open the copy without the phrase; oversized or malformed copies are refused (422) and uploads are rate-limited (429). Limits: whoever has the words has the keys; the chat history is not part of the copy; the browser's code is served by our server (limit 2).\n")
+
+        f.write("\n### Attack 19: Flood a 1:1 Inbox\n")
+        f.write("- **Client v1 Result**: `flood accepted`. v1 stores every message anyone sends, with no limit, and returns the whole inbox at once.\n")
+        f.write("- **Client v2 Defense**: `flood limited`. The server can't read messages, so it limits volume instead, the same way channels already did: 60 1:1 messages a minute per sender (429 after that), at most 1000 messages waiting in one inbox (429 for new ones, other inboxes unaffected), and one inbox fetch returns at most 500 (the app deletes what it handled and fetches the rest). To test the 1000 cap quickly, the test first writes 995 junk rows straight into the database. Limit: many accounts together can still fill one inbox up to the cap; new messages then wait, old ones are not lost.\n")
 
     print(f"\n📄 Results successfully recorded to {RESULTS_PATH}")
 

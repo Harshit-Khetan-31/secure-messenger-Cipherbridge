@@ -31,8 +31,8 @@ and `/api/login` always answers 401 for them.
 | GET | `/api/users` | yes | none | 200 `["alice","bob",...]` |
 | POST | `/api/keys` | yes | `{"identity_pubkey","exchange_pubkey","key_signature"}` (base64) | 200 `{"status":"ok"}`. Saved under the **session** user. |
 | GET | `/api/keys/{username}` | yes | none | 200 key bundle / 404 |
-| POST | `/api/messages` | yes | `{"recipient","payload","is_sensitive"?:bool,"ttl_seconds"?:int(0..604800)}` | 201 `{"status":"ok","message_id","expires_at"}` / 404 unknown recipient. The **sender is the session user**. |
-| GET | `/api/messages/{username}` | yes | none | 200 `{"messages":[...]}` / 403 if `username` is not you |
+| POST | `/api/messages` | yes | `{"recipient","payload","is_sensitive"?:bool,"ttl_seconds"?:int(0..604800)}` | 201 `{"status":"ok","message_id","expires_at"}` / 404 unknown recipient / 429 after 60 a minute per sender, or when the recipient already has 1000 messages waiting. The **sender is the session user**. |
+| GET | `/api/messages/{username}` | yes | none | 200 `{"messages":[...]}` (oldest first, at most 500 per call: delete what you handled, then fetch again) / 403 if `username` is not you |
 | DELETE | `/api/messages/{message_id}` | yes | none | 200 `{"status":"ok","deleted":true}` / 404 if missing **or not addressed to you** |
 | POST | `/api/tg/auth` | no | `{"init_data": str(1..4096)}`: the raw `Telegram.WebApp.initData` | 200 `{"token","expires_at","username":"tg_<id>","first_name","new_account":bool}` / 401 bad, tampered or expired (over 1 hour) signature / 409 / 429 / 503 no bot token. The account is created on first login. |
 | POST | `/api/tg/share` | yes (tg_ accounts only) | `{"text": str(1..4096)}`, must start with `🔒SM2:` | 200 `{"prepared_id"}` for `Telegram.WebApp.shareMessage` / 400 not a 🔒SM2 text / 403 not a Telegram account / 502 / 503 |

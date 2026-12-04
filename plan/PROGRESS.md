@@ -258,3 +258,7 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   (test_public_mode) adds: 35 junk Telegram logins then a real one gets in; one account spamming gets 429; 35 failed
   sign-ups then a real sign-up works. Fails on the previous commit, passes now. Suite 18/18 PASS. Limit: a script making
   60 real accounts a minute still blocks sign-up for that minute (CAPTCHA = future work).
+- 2026-12-04 audit fix 1 (1:1 flood): POST /api/messages now has the channel limits: 60/min per sender, 429 when the
+  recipient has 1000 unexpired messages waiting; GET inbox returns at most 500 (v1 unchanged on purpose). New attack 19
+  test_inbox_flood.py (fills the inbox to 995 directly in the DB to test the cap fast): fails on the previous commit,
+  passes now. Suite 19/19 PASS, 1:1 browser test passes. Doc counts 18 -> 19 still to update after the remaining fixes.

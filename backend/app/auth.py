@@ -154,6 +154,8 @@ register_limiter = RateLimiter(limit=30)
 telegram_bad_limiter = RateLimiter(limit=30)
 telegram_user_limiter = RateLimiter(limit=10)
 share_limiter = RateLimiter(limit=20)
+# 1:1 messages: 60 per minute per sender, like channel messages (stops one account from flooding an inbox).
+message_send_limiter = RateLimiter(limit=60)
 
 
 def client_ip(request: Request) -> str:

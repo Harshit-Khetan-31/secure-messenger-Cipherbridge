@@ -348,8 +348,26 @@ def store_message(sender: str, recipient: str, payload: str, is_sensitive: bool 
     conn.close()
     return msg_id
 
-def get_messages_for_recipient(recipient: str) -> List[Dict[str, Any]]:
-    """Fetches messages for recipient. Filters out expired messages if expires_at is past."""
+MAX_WAITING_PER_RECIPIENT = 1000   # 1:1 messages waiting in one inbox (same cap as channels)
+INBOX_PAGE = 500                   # at most this many per fetch; the app deletes what it handled and fetches again
+
+
+def inbox_is_full(recipient: str) -> bool:
+    """True if the recipient already has MAX_WAITING_PER_RECIPIENT unexpired 1:1 messages waiting (stops flooding)."""
+    conn = get_db_connection()
+    try:
+        row = conn.execute("""
+            SELECT COUNT(*) AS n FROM messages
+            WHERE recipient = ? AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
+        """, (recipient,)).fetchone()
+        return row["n"] >= MAX_WAITING_PER_RECIPIENT
+    finally:
+        conn.close()
+
+
+def get_messages_for_recipient(recipient: str, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Fetches messages for recipient. Filters out expired messages if expires_at is past.
+    v2 passes limit=INBOX_PAGE; v1 (the deliberately insecure client) passes nothing and gets everything."""
     conn = get_db_connection()
     # Delete already expired messages automatically
     with conn:
@@ -362,7 +380,8 @@ def get_messages_for_recipient(recipient: str) -> List[Dict[str, Any]]:
             FROM messages
             WHERE recipient = ?
             ORDER BY id ASC
-        """, (recipient,)).fetchall()
+            LIMIT ?
+        """, (recipient, int(limit) if limit else -1)).fetchall()
     conn.close()
     return [dict(row) for row in rows]
 

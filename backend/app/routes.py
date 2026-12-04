@@ -237,8 +237,11 @@ def retrieve_keys(username: str, user: str = Depends(require_user)):
 @router.post("/messages", status_code=status.HTTP_201_CREATED)
 def send_message(req: MessageSendRequest, user: str = Depends(require_user)):
     """The sender is the session user. The server never decrypts the payload."""
+    auth.message_send_limiter.hit(user)        # same 60 per minute as channel messages
     if not database.user_exists(req.recipient):
         raise HTTPException(status_code=404, detail="Recipient not found")
+    if database.inbox_is_full(req.recipient):
+        raise HTTPException(status_code=429, detail="This person has too many unread messages. Try again later.")
     expires_at = database.ttl_to_expiry(req.ttl_seconds)
     msg_id = database.store_message(
         sender=user,
@@ -255,7 +258,7 @@ def get_messages(username: str, user: str = Depends(require_user)):
     """You can only read your own inbox."""
     if username != user:
         raise HTTPException(status_code=403, detail="You can only read your own messages")
-    return {"messages": database.get_messages_for_recipient(user)}
+    return {"messages": database.get_messages_for_recipient(user, limit=database.INBOX_PAGE)}
 
 @router.delete("/messages/{message_id}")
 def delete_message(message_id: int, user: str = Depends(require_user)):
