@@ -42,6 +42,10 @@ def pdf_text(data):
         parts.append(raw.decode("latin-1"))
     return "".join(parts).lower().replace("\n", "")
 
+def allow_new(since, who, status):
+    """Drops console errors logged since index `since` by `who` for an HTTP status the test caused on purpose."""
+    errors[since:] = [e for e in errors[since:] if not (e.startswith(who) and f"status of {status}" in e)]
+
 def watch(page, who):
     page.on("console", lambda m: errors.append(f"{who} console {m.type}: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"{who} pageerror: {e}"))
@@ -160,8 +164,10 @@ with sync_playwright() as p:
     a.locator(".msg.out .file-bubble", has_text="answers.pdf").locator("button", has_text="Delete").click()
     expect(a.locator("#confirmDialog")).to_be_visible(); a.click("#confirmOk")
     expect(a.locator(".msg.out .file-bubble", has_text="Deleted from the server")).to_be_visible(timeout=5000)
+    n = len(errors)
     c.locator(".msg.in .file-bubble", has_text="answers.pdf").locator("button", has_text="Open").click()
     expect(c.locator(".toast", has_text="This file is gone")).to_be_visible(timeout=5000)
+    allow_new(n, CAT, "404")      # the browser logs the server's 404 for the deleted file: expected here
     print("7b image opened with name stamp; PDF saved with the name on every page; .txt and fake PDF refused")
 
     # Leak tracing: cat copies her copy of the admin's message; the admin checks it
@@ -192,9 +198,13 @@ with sync_playwright() as p:
     assert c.locator(".msg.in .bubble", has_text="nly bob should get this").count() == 0
     print("9 cat removed: new message reached bob only")
     # bob still has the old member list (with cat) cached: his send must reload it and go to admin only
+    n = len(errors)
     b.fill("#text", "Reply after cat left"); b.click("#sendBtn")
     expect(a.locator(".msg.in .bubble", has_text="eply after cat left")).to_be_visible(timeout=10000)
     expect(b.locator(".msg.out .meta", has_text="Encrypted for 1 member").last).to_be_visible(timeout=10000)
+    # If bob's list was still the old one, the server answers 400 "member list changed" and the app reloads it and
+    # sends again. The browser logs that 400: expected here (it was the "rare 400" seen in earlier runs).
+    allow_new(n, BOB, "400")
     print("9b bob's stale member list reloaded on send")
 
     a.screenshot(path=f"{SHOTS}/ws-admin.png")

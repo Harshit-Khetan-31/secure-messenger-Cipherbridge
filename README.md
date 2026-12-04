@@ -36,7 +36,7 @@ v1 and the lab pages are switched off there, so the attack suite and the v1 demo
   that the server cannot open, so after a reset the same keys come back and contacts see no "key changed" (attacks 17 and 18).
   Only the keys are recovered, not chat history. Whoever has the words has the keys. Telegram accounts get neither.
 - **Public deployment (step 9):** Render + Litestream + Neon Object Storage, Telegram bot on a webhook (attack 16).
-- **Attack lab:** 18 attacks run against v1 and v2; latest run 18/18 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
+- **Attack lab:** 19 attacks run against v1 and v2; latest run 19/19 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
 
 ## 🧭 Architecture
 ```mermaid
@@ -187,10 +187,10 @@ python scripts/run_demo.py --no-telegram
 
 ### 3. Run the attack suite (second terminal)
 ```powershell
-python attacks\run_all_attacks.py    # expect 18/18 PASS
+python attacks\run_all_attacks.py    # expect 19/19 PASS
 ```
 ```bash
-python attacks/run_all_attacks.py    # expect 18/18 PASS
+python attacks/run_all_attacks.py    # expect 19/19 PASS
 ```
 
 ### 4. Optional: keep files in S3 (Floci, a local AWS emulator)
@@ -331,7 +331,7 @@ python attacks\run_all_attacks.py
 python attacks/run_all_attacks.py
 ```
 
-### Latest results (copied from [docs/RESULTS.md](docs/RESULTS.md), which the suite writes): 18/18 PASS
+### Latest results (copied from [docs/RESULTS.md](docs/RESULTS.md), which the suite writes): 19/19 PASS
 | Attack | v1 Expected | v1 Actual | v2 Expected | v2 Actual | Result |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | MITM swaps keys | succeeds silently | succeeds silently | key change detected | key change detected | **✅ PASS** |
@@ -352,6 +352,7 @@ python attacks/run_all_attacks.py
 | Attack the public site | v1 client and API open | v1 client and API open | v1, lab dump and fake webhook refused | v1, lab dump and fake webhook refused | **✅ PASS** |
 | Take over via reset link | account taken over | account taken over | takeover blocked | takeover blocked | **✅ PASS** |
 | Steal the recovery copy | plaintext readable | plaintext readable | recovery copy protected | recovery copy protected | **✅ PASS** |
+| Flood a 1:1 inbox | flood accepted | flood accepted | flood limited | flood limited | **✅ PASS** |
 
 Detailed technical explanations are preserved in [docs/RESULTS.md](docs/RESULTS.md).
 
@@ -370,12 +371,13 @@ Detailed technical explanations are preserved in [docs/RESULTS.md](docs/RESULTS.
 | 10 | Script injection (`test_xss.py`) | an HTML name runs script (innerHTML) | HTML names refused; all text drawn as text (code scan) |
 | 11 | Removed member (`test_channel_removed_member.py`) | no channels; anyone reads by name | a removed member or outsider gets 404 on inbox, list, files, posting and rejoining |
 | 12 | Server adds a fake member (`test_roster_forgery.py`) | the server's own account reads the group | five server tricks (edited list, self-signed list, swapped keys, old list, fake admin) all refused |
-| 13 | Steal stored files (`test_file_storage.py`) | the pasted content sits in the DB as plain text | disk or S3 bucket holds only ciphertext; a changed byte, a swapped file and a wrong key are refused |
+| 13 | Steal stored files (`test_file_storage.py`) | the pasted content sits in the DB as plain text | disk or S3 bucket holds only ciphertext; a changed byte, a swapped file and a wrong key are refused; only the uploader can delete a file, and files are deleted after 30 days |
 | 14 | Trace a leaked copy (`test_leak_trace.py`) | every copy is identical | the invisible mark names whose copy leaked; a clean text accuses nobody |
-| 15 | Server learns metadata (`test_metadata.py`) | exact length and exact second stored | texts padded to 256 bytes, files to 64 KB, times rounded to the hour, no IP access log |
-| 16 | Attack the public site (`test_public_mode.py`) | v1 client, `/api/v1` and the lab dump answer anyone | with `PUBLIC_MODE=1`: v1, `/api/v1`, the dump and the API docs pages are 404, a fake Telegram webhook call is 401, and password guessing with fake addresses hits a per-username limit (429) |
+| 15 | Server learns metadata (`test_metadata.py`) | exact length and exact second stored | texts padded to 256 bytes, files to 64 KB, times rounded to the hour, no IP access log, no readable "sensitive" mark |
+| 16 | Attack the public site (`test_public_mode.py`) | v1 client, `/api/v1` and the lab dump answer anyone | with `PUBLIC_MODE=1`: v1, `/api/v1`, the dump and the API docs pages are 404, a fake Telegram webhook call is 401, password guessing with fake addresses hits a per-username limit (429), and junk Telegram logins or failed sign-ups can't lock real users out |
 | 17 | Take over via reset link (`test_password_reset.py`) | v1 has no passwords: using a name is enough | same answer and speed for every email, 20 guessed links refused, used and expired (30 min) links refused, links ignore a fake Host header, only confirmed emails reset, an email confirmed on one account can't move to another, a reset ends every session |
 | 18 | Steal or abuse the recovery copy (`test_recovery.py`) | v1 has no keys; messages are plain text in the database | the database holds neither the private keys nor the phrase words, each user can only read and write their own copy, a wrong or someone else's phrase and a changed copy fail, after a password reset the phrase gives back the same keys (no "key changed"), oversized or malformed copies are refused, uploads are rate-limited |
+| 19 | Flood a 1:1 inbox (`test_inbox_flood.py`) | v1 stores and returns everything anyone sends | 60 messages a minute per sender (429), at most 1000 waiting per inbox (429), one fetch returns at most 500 |
 
 ---
 

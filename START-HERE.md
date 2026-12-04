@@ -22,7 +22,7 @@ copy secrets\.env.example secrets\.env # fill only when you reach the Telegram s
 ## 3. Prove it works (2 min)
 ```powershell
 python scripts\run_demo.py --no-telegram   # starts the server; leave it running
-python attacks\run_all_attacks.py          # in a second terminal: expect 18/18 PASS
+python attacks\run_all_attacks.py          # in a second terminal: expect 19/19 PASS
 ```
 Open http://127.0.0.1:8000/v1/ and /v2/. Try the Alice/Bob walkthrough in `README.md`. For the presentation follow `docs/DEMO.md` (live site first, laptop as the fallback). Likely viva questions: `docs/VIVA.md`.
 

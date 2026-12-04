@@ -74,7 +74,7 @@ Aadhaar-like numbers, API keys) switches sensitive mode on by itself.
 
 ## 4. Attacks and results
 Eighteen attack modules in `attacks/` run each attack against v1 and v2 (`python attacks\run_all_attacks.py`).
-Latest run (also in [RESULTS.md](RESULTS.md)): **18/18 PASS**. Attacks 11–15 belong to the workspace extension (section 7),
+Latest run (also in [RESULTS.md](RESULTS.md)): **19/19 PASS**. Attacks 11–15 belong to the workspace extension (section 7),
 attacks 16–18 to public deployment, password reset and recovery (section 8).
 
 | Attack | v1 result | v2 result |
@@ -267,9 +267,10 @@ victim's sign-in for a minute, and a very busy sign-up minute can be refused. We
 | 16 | `test_public_mode.py` | Finds v1, `/api/v1`, the lab dump or the API docs on the public setup; sends a fake Telegram update without or with a wrong secret; guesses passwords with fake addresses. A throwaway server is started with `PUBLIC_MODE=1` and the bot token blanked. |
 | 17 | `test_password_reset.py` | Guesses reset links, reuses used or expired links, fakes the `Host` header, resets an unconfirmed email, moves a confirmed email to a second account, probes whether an email has an account (answer and timing), and keeps using a stolen session after the reset. |
 | 18 | `test_recovery.py` | Reads the database for keys or words, reads or replaces someone else's copy, uses a wrong or someone else's phrase, changes the copy, sends oversized or malformed copies, floods the upload, and controls the email to reset a password. |
+| 19 | `test_inbox_flood.py` | Sends 1:1 messages as fast as possible from one account, fills one inbox to its cap, and fetches a huge inbox (audit fix, section 8.8). |
 
-Alongside the 18 attack tests there are browser tests in `scripts/browser-tests` (`e2e_one_to_one`, `e2e_workspace`,
-`e2e_pwa`, `e2e_reset`, `e2e_recovery`). Results: 16 to 18 are PASS in [RESULTS.md](RESULTS.md), 18/18 in total.
+Alongside the 19 attack tests there are browser tests in `scripts/browser-tests` (`e2e_one_to_one`, `e2e_workspace`,
+`e2e_pwa`, `e2e_reset`, `e2e_recovery`, `e2e_sm2`, `e2e_miniapp_pin`). Results: 16 to 19 are PASS in [RESULTS.md](RESULTS.md), 19/19 in total.
 Limit of attack 16: it checks our server's answers, not Render or Telegram themselves.
 
 ### 8.7 Limitations of steps 9 and 10
@@ -285,7 +286,25 @@ Full list: [THREAT_MODEL.md, limits 16 to 21](THREAT_MODEL.md#5-known-limits-hon
 6. Rate limits are in memory and reset on restart; the free plan sleeps; the last second of changes can be lost in a crash.
 7. Nobody has audited the code independently.
 
-### 8.8 Future work (all steps)
+### 8.8 Final audit: the same protection on every path
+A team member sent a PDF in a channel and noticed it had no name stamp, though images get one. That is a pattern: a
+protection added for one kind of content or one route, silently missing on a sibling. We then had the whole product
+checked for the same pattern and fixed every finding, each with a test that fails on the old code and passes on the new.
+
+| Found | Fix | Test |
+| :--- | :--- | :--- |
+| Only images got a name stamp; other files downloaded unmarked | Channels accept only images and PDFs (refused on send and on open); PDFs are saved with the viewer's name and time on every page (pdf-lib 1.17.1) | `e2e_workspace` 7b |
+| 1:1 messages had no send limit and no inbox cap (channels did) | 60 a minute per sender, 1000 waiting per inbox, 500 per fetch | attack 19 |
+| Files were never deleted (messages were) | Files expire after 30 days; the uploader can delete with a token only they hold | attack 13 |
+| Telegram login and sign-up were limited per address, which is shared behind the host's proxy: junk could lock everyone out | Signature checked first; only bad requests count per address; good ones per Telegram account; only real new accounts count for sign-up | attack 16 |
+| 1:1 rows kept a readable "sensitive" flag (channels and 🔒SM2 don't) | Flag only inside the encrypted header (the timer still hints, see limit 4) | attack 15 |
+| 🔒SM2 replay list forgot after 1000 texts | Texts over 30 days old are refused; opened numbers kept for 30 days | `e2e_sm2` |
+| Mini App PIN needed 6 characters, the web password 8 | New PINs need 8 | `e2e_miniapp_pin` |
+
+The live site also showed two multi-device bugs that were fixed the same way: an old browser deleted messages meant for
+a new browser's keys, and a contact's first messages from a new device were blocked as replays.
+
+### 8.9 Future work (all steps)
 1. **Double Ratchet**, so a stolen key does not open old messages.
 2. **Post-quantum hybrid** key agreement (X25519 + ML-KEM-768).
 3. **Our own domain for email**, so reset mails do not come from a free address and land in spam.

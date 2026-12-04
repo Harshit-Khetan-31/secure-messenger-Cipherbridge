@@ -282,3 +282,10 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
 - 2026-12-04 audit fix 6 (Mini App PIN): new PINs need 8+ characters like the web password; existing 6-7 character
   PINs still unlock. New browser test e2e_miniapp_pin.py (own throwaway server with a made-up bot token, stand-in
   telegram-web-app.js with a signed initData): 6 refused, 8 creates keys. Fails on the previous commit, passes now.
+- 2026-12-04 audit wrap-up: all 6 audit fixes + PDF fix committed. Final run on a fresh server: suite 19/19 PASS (RESULTS.md
+  written by that run), browser tests one_to_one, reset, recovery, workspace (3 clean runs), pwa, sm2, miniapp_pin all
+  pass. e2e_workspace allows the 2 HTTP errors it causes on purpose (deleted-file 404, member-list-changed 400) at the
+  exact step. Docs: counts 18 -> 19 (README, START-HERE, DEMO, PROJECT-CONTEXT, REPORT, screenshots README), README and
+  PROJECT-CONTEXT attack tables + row 19, REPORT new 8.8 "Final audit" table (future work is now 8.9).
+  User to do: push, Render Manual Deploy, re-check live (channel PDF stamp + Delete button, Mini App), then step 8 items
+  (recording, print RESULTS.md, 2 screenshots); the attack-table screenshot must be retaken (19 rows).
