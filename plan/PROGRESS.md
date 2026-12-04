@@ -289,3 +289,5 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   PROJECT-CONTEXT attack tables + row 19, REPORT new 8.8 "Final audit" table (future work is now 8.9).
   User to do: push, Render Manual Deploy, re-check live (channel PDF stamp + Delete button, Mini App), then step 8 items
   (recording, print RESULTS.md, 2 screenshots); the attack-table screenshot must be retaken (19 rows).
+- 2026-12-04 LIVE: 3e374e4 deployed on Render and checked by the user (PDF stamp, file Delete, refused .txt, Mini App PIN):
+  all working. Open: step 8 (user: recording, print RESULTS.md, screenshots incl. a new 19-row attack table).
