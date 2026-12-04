@@ -279,3 +279,6 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   with a time floor for dropped ones (was: last 1000 numbers, then forgotten). New browser test e2e_sm2.py (open once,
   replay blocked, a 31-day-old genuine text refused): fails on the previous commit, passes now. PROTOCOL updated with
   the limit: a new vault can open a genuine text from the last 30 days once more.
+- 2026-12-04 audit fix 6 (Mini App PIN): new PINs need 8+ characters like the web password; existing 6-7 character
+  PINs still unlock. New browser test e2e_miniapp_pin.py (own throwaway server with a made-up bot token, stand-in
+  telegram-web-app.js with a signed initData): 6 refused, 8 creates keys. Fails on the previous commit, passes now.

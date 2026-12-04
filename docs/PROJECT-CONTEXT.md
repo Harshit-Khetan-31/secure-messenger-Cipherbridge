@@ -46,7 +46,7 @@ Web addresses: `/` home page · `/v1/` insecure client · `/v2/` secure client �
   require_passphrase, optional channel ("telegram").
 - **Safety number:** BLAKE2b (`crypto_generichash`) over both identity keys, shown as 6 groups of 4 digits.
 - **On-device vault:** private keys, first-seen identity key per contact, counters and normal history, sealed with
-  XChaCha20-Poly1305 under a key from Argon2id of the password (Mini App: of a PIN, at least 6 characters).
+  XChaCha20-Poly1305 under a key from Argon2id of the password (Mini App: of a PIN, at least 8 characters for new PINs; older 6-character PINs still unlock).
 - **Key wiping:** `sodium.memzero` on message keys after use.
 
 ## 4. Receiving a normal v2 message (order of checks)
@@ -147,7 +147,7 @@ README). 8. Demo prep (launcher `scripts/run_demo.py`, `scripts/demo_seed.py`, `
 7. **Email reset is only as strong as the email inbox.** Whoever controls it can reset the password (not open old messages: they need the 8 words) → own mail domain, so mails stop landing in spam.
 7b. **Recovery phrase:** whoever has the 8 words has the keys; lose words and password and the keys are gone; only keys come back (not history or contact pins); a stolen session can replace the copy; the server can withhold or roll back the copy; a clock far behind blocks new messages. Mini App accounts get neither email nor recovery → recovery for Telegram accounts (future).
 8. **New tunnel address → Mini App asks for a new PIN** (laptop demo only; the live site has a fixed address).
-9. **6-character PIN** weaker than a password (Argon2id slows guesses) → longer PIN / secure hardware.
+9. **Mini App PIN** (8+ characters, often digits only) weaker than a long password (Argon2id slows guesses) → longer PIN / secure hardware.
 10. **One device per account** → QR key transfer (future).
 11. **Rate limit in memory** (reset on restart); on the public site per username/total because the visitor address can't be trusted, so someone can slow a victim's sign-in for a minute → database/Redis.
 12. **XSS check is a code scan** → real-browser test + CSP.

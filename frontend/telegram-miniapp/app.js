@@ -18,7 +18,10 @@ import { PREFIX } from "/v2/js/sm2.js";
 
 const tg = window.Telegram && window.Telegram.WebApp;
 const inTelegram = !!(tg && tg.initData);
-const MIN_PIN = 6;
+// A new PIN needs 8+ characters, like the web password (audit: 6 digits are only a million guesses for someone who copies
+// the locked vault off a lost phone). PINs made before this change (6-7 characters) still unlock.
+const MIN_PIN = 8;
+const MIN_OLD_PIN = 6;
 
 let session = null;     // { username, first_name, new_account } from /api/tg/auth
 let pinMode = "unlock"; // "unlock" | "create"
@@ -149,9 +152,10 @@ async function boot() {
 $("pinForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const pin = $("pin").value;
-    if (pin.length < MIN_PIN) {
+    const min = pinMode === "create" ? MIN_PIN : MIN_OLD_PIN;
+    if (pin.length < min) {
         $("pinField").classList.add("has-error");
-        $("pinHint").textContent = "Use at least " + MIN_PIN + " characters";
+        $("pinHint").textContent = "Use at least " + min + " characters";
         return;
     }
     if (pinMode === "create" && pin !== $("pin2").value) {

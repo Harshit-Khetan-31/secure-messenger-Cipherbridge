@@ -48,7 +48,7 @@ Details and packet formats: [PROTOCOL.md](PROTOCOL.md).
 ### 3.3 Keys on the device
 The v2 client keeps a "vault" in browser storage: private keys, the identity key first seen for each contact,
 counters and normal message history. It is sealed with **XChaCha20-Poly1305** under a key from **Argon2id** of the
-password (in the Mini App: of a PIN of at least 6 characters). Sensitive messages are never saved.
+password (in the Mini App: of a PIN of at least 8 characters; PINs made before the audit fix may be 6). Sensitive messages are never saved.
 
 ### 3.4 Trust on first use
 The first identity key seen for a contact is remembered. If the server later hands out a different key, the chat
