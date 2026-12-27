@@ -23,6 +23,3 @@
 .pin { font-size: 22px; letter-spacing: 0.3em; text-align: center; font-variant-numeric: tabular-nums; }
 .tg-outside { display: grid; gap: 12px; color: var(--ink-2); }
 .tg-outside .btn { justify-self: start; }
-
-/* Telegram picks light or dark, so the app's own theme switch is hidden. */
-#themeBtn { display: none; }

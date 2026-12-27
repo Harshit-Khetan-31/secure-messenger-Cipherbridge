@@ -15,5 +15,6 @@ python scripts\browser-tests\e2e_workspace.py http://127.0.0.1:8001/v2/ $env:TEM
 - `e2e_workspace.py`: three users, workspace, invite, approve, channel, fan-out, files, leak trace, removal,
   plus a 1:1 regression. Needs an image at `<shots folder>/ws-bob.png` (any PNG).
 Both print numbered steps and fail on any browser console error.
+- `e2e_theme.py`: the light / dark button on every page, wide and phone. Run: `python scripts\browser-tests\e2e_theme.py http://127.0.0.1:8001`
 - `e2e_pwa.py`: installable app: manifest and icons, service worker in control, offline page, nothing else cached,
   Mini App not affected. Run: `python scripts\browser-tests\e2e_pwa.py http://127.0.0.1:8001`

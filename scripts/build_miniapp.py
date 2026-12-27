@@ -46,6 +46,10 @@ def main():
     html = html[:start] + auth + html[end:]
 
     html = swap(html, "<title>Secure Messenger</title>", "<title>CipherBridge</title>")
+    # Telegram picks light or dark, so the Mini App has no theme switch of its own.
+    html = swap(html, '    <script src="/shared/theme.js"></script>\n', "")
+    html = drop_line(html, 'id="themeTop"')
+    html = drop_line(html, 'id="themeBtn"')
     # The install-as-app lines are for /v2/ only; Telegram opens the Mini App itself.
     html = swap(html, '    <link rel="manifest" href="/v2/manifest.webmanifest">\n'
                       '    <meta name="theme-color" content="#2b3599">\n'

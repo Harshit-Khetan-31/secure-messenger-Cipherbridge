@@ -313,5 +313,8 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
 - 2026-12-28 steps 12.4 + 12.5 built and reviewed: `/v2/lab/` (four attacks by hand, real crypto.js and message.js), replies and
   reactions in 1:1 chats and channels (`frontend/shared/message.js`, `web/js/reply.js`, header field `fmt`), attack 20
   `test_reactions.py`, browser tests `e2e_replies` and `e2e_lab`. Crypto audit and security review done, findings fixed (see
-  LESSONS). After the fixes: suite 20/20, all 10 browser tests pass. Next: push to `mine upgrades`, Manual Deploy, live check.
+  LESSONS). After the fixes: suite 20/20, all browser tests pass (11 with e2e_theme, after merging the light / dark button). Next: push to `mine upgrades`, Manual Deploy, live check.
   Still open in 12.6: new screenshots, presentation PDF.
+- 2026-12-28 light / dark button: it was only inside You > settings, so the user couldn't find it. Now also on the home page, the
+  sign-in page and above the chat list (`frontend/shared/theme.js`, loaded in <head> so there is no flash of the wrong
+  colours). Not in the Mini App: Telegram picks the theme. New browser test e2e_theme. Suite 19/19 PASS. Next: the user picks a logo.
