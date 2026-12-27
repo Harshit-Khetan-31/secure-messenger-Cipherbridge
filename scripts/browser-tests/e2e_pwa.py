@@ -29,6 +29,14 @@ with sync_playwright() as p:
         assert r.ok, icon["src"]
     step(1, "manifest and all icons load")
 
+    # After an update every browser must ask for the new files instead of mixing them with old saved ones.
+    for path in ("/", "/v2/", "/v2/app.css", "/v2/js/app.js", "/v2/m/app.js", "/v2/m/chat.js", "/shared/ui.css", "/shared/crypto.js", "/tg/", "/tg/app.js"):
+        r = page.request.get(BASE + path)
+        assert r.ok and r.headers.get("cache-control") == "no-cache", (path, r.status, r.headers.get("cache-control"))
+    again = page.request.get(BASE + "/v2/app.css", headers={"If-None-Match": page.request.get(BASE + "/v2/app.css").headers["etag"]})
+    assert again.status == 304, "an unchanged file must not be sent twice"
+    print("1b browsers must check every file with the server after an update")
+
     page.goto(BASE + "/v2/")
     page.wait_for_function("navigator.serviceWorker.controller !== null || navigator.serviceWorker.ready.then(() => true)")
     page.evaluate("navigator.serviceWorker.ready")

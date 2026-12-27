@@ -10,11 +10,11 @@
 //
 // Telegram Mini App API: https://core.telegram.org/bots/webapps
 
-import { $, el, icon, toast, sleep, nextFrame, confirmDialog } from "/v2/js/dom.js";
-import { api, readError, setToken, whenUnauthorized } from "/v2/js/api.js";
-import * as vault from "/v2/js/vault.js";
-import * as chat from "/v2/js/chat.js";
-import { PREFIX } from "/v2/js/sm2.js";
+import { $, el, icon, toast, sleep, nextFrame, confirmDialog } from "/v2/m/dom.js";
+import { api, readError, setToken, whenUnauthorized } from "/v2/m/api.js";
+import * as vault from "/v2/m/vault.js";
+import * as chat from "/v2/m/chat.js";
+import { PREFIX } from "/v2/m/sm2.js";
 
 const tg = window.Telegram && window.Telegram.WebApp;
 const inTelegram = !!(tg && tg.initData);

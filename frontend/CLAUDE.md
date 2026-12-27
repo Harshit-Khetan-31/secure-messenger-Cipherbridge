@@ -12,6 +12,7 @@ Read the root `CLAUDE.md` first. Detailed conventions are in `.claude/skills/fro
 
 - Plain JS with no build step and no CDN (the only exception is Telegram's own `telegram-web-app.js` in the Mini App).
 - Script order: `/shared/vendor/libsodium.js`, then `/shared/crypto.js`, then `/shared/dlp.js`, then `app.js`. Use absolute `/shared/` paths.
+- Pages load the modules from `/v2/m/` (the same folder as `web/js/`). Never import the same module through both `/v2/js/` and `/v2/m/`: it would load twice.
 - Crypto only through `shared/crypto.js`. Any API change must keep `attacks/crypto_helper.js` working. Run the suite.
 - **No `innerHTML` with dynamic data** in v2 or the Mini App. Use the `el()` helper in `web/js/dom.js` (textContent only). guard.mjs blocks it.
 - Design rules: colours only from the tokens in `shared/ui.css`; green/amber/red only for security states; SVG icons from the sprite

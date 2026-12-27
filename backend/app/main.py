@@ -70,12 +70,24 @@ os.makedirs(CLIENT_V1_DIR, exist_ok=True)
 os.makedirs(CLIENT_V2_DIR, exist_ok=True)
 os.makedirs(SHARED_DIR, exist_ok=True)
 
+# Without this header browsers guess how long to keep a file, and after an update they mixed the new page with old styles
+# and scripts. "no-cache" = keep a copy, but ask the server every time if it is still current (a tiny 304 answer if so).
+FRESH = {"Cache-Control": "no-cache"}
+
+class FreshStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.update(FRESH)
+        return response
+
 # Mount static files
 if not PUBLIC_MODE:
     app.mount("/v1", StaticFiles(directory=CLIENT_V1_DIR, html=True), name="client_v1")
-app.mount("/v2", StaticFiles(directory=CLIENT_V2_DIR, html=True), name="client_v2")
-app.mount("/tg", StaticFiles(directory=MINIAPP_DIR, html=True), name="telegram_miniapp")
-app.mount("/shared", StaticFiles(directory=SHARED_DIR), name="shared")
+# The same scripts as /v2/js/, under an address no browser has an old copy of (files saved before the header above existed).
+app.mount("/v2/m", FreshStaticFiles(directory=os.path.join(CLIENT_V2_DIR, "js")), name="client_v2_modules")
+app.mount("/v2", FreshStaticFiles(directory=CLIENT_V2_DIR, html=True), name="client_v2")
+app.mount("/tg", FreshStaticFiles(directory=MINIAPP_DIR, html=True), name="telegram_miniapp")
+app.mount("/shared", FreshStaticFiles(directory=SHARED_DIR), name="shared")
 
 LANDING_PAGE = os.path.join(REPO_ROOT, "frontend", "landing", "index.html")
 
@@ -88,5 +100,5 @@ def index():
                                     "<span>Only in the lab setup, not on this public site.</span>", f.read())
         if changed != 1 or 'href="/v1/"' in page:   # the page was edited and the link moved: say so (attack 16 checks too)
             logging.getLogger("cipherbridge").warning("landing page: the v1 link was not removed, update the pattern in main.py")
-        return HTMLResponse(page)
-    return FileResponse(LANDING_PAGE, media_type="text/html")
+        return HTMLResponse(page, headers=FRESH)
+    return FileResponse(LANDING_PAGE, media_type="text/html", headers=FRESH)
