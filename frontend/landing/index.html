@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Secure Messenger</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234350d6'/%3E%3Crect x='10' y='15' width='12' height='9' rx='2' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M12.5 15v-2.5a3.5 3.5 0 0 1 7 0V15' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+    <script src="/shared/theme.js"></script>
     <link rel="stylesheet" href="/shared/ui.css?v=2">
     <style>
         a.btn { text-decoration: none; }
@@ -19,6 +20,8 @@
         .nav { display: flex; align-items: center; gap: 4px; }
         .nav a.link { padding: 8px 12px; border-radius: var(--r-pill); color: #dfe3ff; text-decoration: none; font-weight: 550; }
         .nav a.link:hover { background: rgb(255 255 255 / 0.12); color: #fff; }
+        .open .icon-btn { color: #fff; }
+        .open .icon-btn:hover { background: rgb(255 255 255 / 0.12); color: #fff; }
         .open .btn { background: #fff; color: var(--brand); }
         .open .btn:hover { background: #dfe3ff; }
         .open .btn.second { background: #414cb8; color: #fff; }
@@ -91,6 +94,7 @@
             <a class="link" href="#how">How it works</a>
             <a class="link" href="#attacks">Attack results</a>
             <a class="link" href="#limits">Limits</a>
+            <button type="button" class="icon-btn" data-theme-btn><svg class="icon" viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></svg><span class="sr-only" data-theme-label>Dark mode</span></button>
             <a class="btn" href="/v2/" style="margin-left:8px">Open the messenger</a>
         </nav>
     </header>

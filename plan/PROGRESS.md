@@ -308,3 +308,6 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   (drag the line: the same chat as our server had it, built from the real stored envelopes; tap one = one guessed key, refused).
   Channel messages now keep one sealed copy (last 50 per channel, max 8 KB each) for that view. New browser test e2e_curtain.
   Restore point: git tag `before-redesign`. Next: 12.4 Try-to-break-it page at /v2/lab/.
+- 2026-12-28 light / dark button: it was only inside You > settings, so the user couldn't find it. Now also on the home page, the
+  sign-in page and above the chat list (`frontend/shared/theme.js`, loaded in <head> so there is no flash of the wrong
+  colours). Not in the Mini App: Telegram picks the theme. New browser test e2e_theme. Suite 19/19 PASS. Next: the user picks a logo.

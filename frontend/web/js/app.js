@@ -1,4 +1,4 @@
-// Secure Messenger v2: start-up, sign in / create account, sign out, theme.
+// Secure Messenger v2: start-up, sign in / create account, sign out.
 // Flow on sign-up : create account -> generate keys in this browser -> seal them with the password -> publish public keys.
 // Flow on sign-in : check password -> open this browser's sealed keys (or make new ones on a new browser) -> load chats.
 
@@ -39,23 +39,6 @@ if (tabs) {
         }
     };
 }
-
-// ---------- theme ----------
-function currentTheme() {
-    return document.documentElement.dataset.theme
-        || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-}
-function paintThemeIcon() {
-    $("themeBtn").querySelector("use").setAttribute("href", currentTheme() === "dark" ? "#i-sun" : "#i-moon");
-}
-try { const t = localStorage.getItem("sm.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) { /* storage blocked */ }
-$("themeBtn").addEventListener("click", () => {
-    const next = currentTheme() === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem("sm.theme", next); } catch (e) { /* ignore */ }
-    paintThemeIcon();
-});
-paintThemeIcon();
 
 // ---------- screens ----------
 function show(screen) {
