@@ -169,3 +169,5 @@ What the AI did, which files it touched, and what was verified. Newest first.
   `python attacks/run_all_attacks.py` gives 5/5 PASS. Hooks were tested with sample stdin: the guard blocks a fake bot token and overclaiming
   words, skips docs/, and exits 0 on garbage input. plan-sync exits 0 when `stop_hook_active` is set.
 - **Human check needed:** open `/v2/` in two tabs and do the Alice/Bob walkthrough in the README.
+- **2026-12-28 (steps 12.2, 12.3):** Claude built the chosen design and the curtain in the web app and Mini App, and wrote `e2e_curtain.py`.
+  Checked with the attack suite, 8 browser tests and screenshots at laptop and phone width. **Human check needed:** two browsers, one phone, the Mini App.

@@ -270,7 +270,7 @@ victim's sign-in for a minute, and a very busy sign-up minute can be refused. We
 | 19 | `test_inbox_flood.py` | Sends 1:1 messages as fast as possible from one account, fills one inbox to its cap, and fetches a huge inbox (audit fix, section 8.8). |
 
 Alongside the 19 attack tests there are browser tests in `scripts/browser-tests` (`e2e_one_to_one`, `e2e_workspace`,
-`e2e_pwa`, `e2e_reset`, `e2e_recovery`, `e2e_sm2`, `e2e_miniapp_pin`). Results: 16 to 19 are PASS in [RESULTS.md](RESULTS.md), 19/19 in total.
+`e2e_pwa`, `e2e_reset`, `e2e_recovery`, `e2e_sm2`, `e2e_miniapp_pin`, `e2e_curtain`). Results: 16 to 19 are PASS in [RESULTS.md](RESULTS.md), 19/19 in total.
 Limit of attack 16: it checks our server's answers, not Render or Telegram themselves.
 
 ### 8.7 Limitations of steps 9 and 10

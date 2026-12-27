@@ -33,3 +33,8 @@ Format: date, decision, why, alternatives considered.
   Found by the crypto audit; alternative (plain trust on first use) let a malicious server name its own admin.
 - **2026-11-29: Not done in 11.2, documented as limits:** no workspace-key rotation on removal (names can't be re-encrypted
   without a rename route), no per-direction keys (pre-existing in 1:1 too; random nonces keep it safe), server can freeze lists.
+- **2026-12-28: "Clean chat" is the final design.** One list for chats and channels (no left bar), quiet colours, green/amber/red only
+  for security states. The four signs per chat come from the safety number but there are only 43,680 combinations, so the app calls
+  them a quick hint; the 24-digit number stays the real check.
+- **2026-12-28: The planned "Server view" switch became a draggable curtain.** It shows only what this browser already has (nothing
+  new is asked from the server), and never the text of a sensitive message.

@@ -5,7 +5,7 @@ Read the root `CLAUDE.md` first. Detailed conventions are in `.claude/skills/fro
 | Folder | URL | Rule |
 |---|---|---|
 | `legacy-insecure/` | `/v1/` | Client v1. **Deliberately insecure. Only path fixes are allowed; never add security.** |
-| `web/` | `/v2/` | Client v2. `index.html` + `app.css` + ES modules in `web/js/` (`app.js` auth/boot, `chat.js` contacts/send/receive/🔒SM2, `sm2.js` the Telegram text format, `vault.js` encrypted local storage, `api.js`, `dom.js`) |
+| `web/` | `/v2/` | Client v2. `index.html` + `app.css` + ES modules in `web/js/` (`app.js` auth/boot, `chat.js` contacts/send/receive/🔒SM2, `sm2.js` the Telegram text format, `vault.js` encrypted local storage, `api.js`, `dom.js`, `look.js` colours/signs/bubbles, `hero.js` sign-in demo, `curtain.js` the server's side of a chat) |
 | `landing/` | `/` | Home page (served by `main.py` with `FileResponse`) |
 | `shared/` | `/shared/` | `crypto.js`, `dlp.js`, `ui.css` (design tokens + components, light/dark), `vendor/libsodium.js`. Shared by v2, the landing page, the Mini App and `attacks/crypto_helper.js` |
 | `telegram-miniapp/` | `/tg/` | CipherBridge Mini App = the v2 client signed in through Telegram. `index.html` is **generated**: edit `web/index.html` or `auth.html`, then run `python scripts\build_miniapp.py`. `app.js` (Telegram login + PIN) imports `/v2/js/*.js` |

@@ -22,9 +22,9 @@ Each step has a ready prompt in `prompts/`.
   - [x] 11.6 PWA install, docs, full regression, merge into `upgrades`
 - [x] 10. (10a email + reset live 2026-12-03; 10b recovery phrase done 2026-12-04, push + deploy pending) Email + forgot password: verified email at sign-up, single-use hashed reset links (30 min), same answer for unknown accounts, all sessions ended on reset, optional recovery key so a reset keeps keys/history; attack tests for token guessing/reuse/expiry/enumeration (after the presentation, with step 9)
 - [ ] 12. New design + demo features (full plan: `plan/STEP-12.md`; presentation 4 or 5 January 2027, code freeze 2 January)
-  - [ ] 12.1 Three clickable samples in `design/mockups/` (local only): built 2026-12-28, waiting for the user to pick one
-  - [ ] 12.2 Chosen design in the real app (web, landing page, Mini App)
-  - [ ] 12.3 Server view switch
+  - [x] 12.1 Clickable samples in `design/mockups/` (local only): the user picked "Clean chat" (2026-12-28)
+  - [x] 12.2 Chosen design in the real app (web, landing page, Mini App)
+  - [x] 12.3 Server view: a draggable curtain in every chat (`curtain.js`, test `e2e_curtain`)
   - [ ] 12.4 Try-to-break-it page at `/v2/lab/`
   - [ ] 12.5 Replies and reactions, attack 20
   - [ ] 12.6 Docs, screenshots, presentation PDF, full test

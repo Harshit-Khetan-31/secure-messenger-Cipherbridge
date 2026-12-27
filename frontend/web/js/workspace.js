@@ -23,6 +23,7 @@ import { api, readError } from "./api.js";
 import * as vault from "./vault.js";
 import * as chat from "./chat.js";
 import * as look from "./look.js";
+import * as curtain from "./curtain.js";
 
 const POLL_MS = 2500;
 const REFRESH_MS = 15000;
@@ -38,6 +39,8 @@ const SHOWABLE = ["image/png", "image/jpeg", "image/gif", "image/webp"];   // sh
 const PDF_MIME = "application/pdf";
 const isPdf = (f) => f.mime === PDF_MIME && /\.pdf$/i.test(f.name);
 const ALLOWED_TEXT = "Channels share images (PNG, JPEG, GIF, WebP) and PDFs only, so every copy can carry the viewer's name.";
+const KEEP_WIRES = 50;            // sealed copies kept per channel for the server-side view (localStorage is small)
+const MAX_WIRE = 8000;
 const enc = (x) => encodeURIComponent(String(x));   // every id that goes into a URL
 
 let me = null;
@@ -526,6 +529,7 @@ export function openChannel(id) {
     if (!ch) return;
     chat.leaveForChannel();
     openCh = id;
+    curtain.reset(true);
     fresh = { id, n: chat.unreadCount(convoId(id)) };
     delete d().unread[convoId(id)];
     vault.save();
@@ -617,7 +621,10 @@ function renderItem(item, lastFrom) {
 }
 
 function addToChannel(chId, item) {
+    if (item.wire && item.wire.length > MAX_WIRE) delete item.wire;     // very long messages: no copy
     vault.addHistory(convoId(chId), item);
+    const old = d().history[convoId(chId)].slice(0, -KEEP_WIRES);
+    for (let k = old.length - 1; k >= 0 && k >= old.length - 5; k--) delete old[k].wire;
     if (chId !== openCh) return chat.addUnread(convoId(chId));
     const items = d().history[convoId(chId)];
     const prev = items.length > 1 ? items[items.length - 2] : null;
@@ -667,7 +674,8 @@ async function fanOut(chId, bodyFor, retried) {
         }
         if (!resp.ok) { toast("Not sent. " + await readError(resp), "danger"); return null; }
     }
-    return { n: items.length, skipped, ts };
+    // One member's sealed copy is kept, to show what our server had (curtain.js).
+    return { n: items.length, skipped, ts, wire: items.length ? items[0].payload : null };
 }
 
 function reportSkipped(chId, skipped) {
@@ -691,7 +699,7 @@ export async function send() {
         const r = await fanOut(ch.id, (u) => ({ t: "text", text: Crypto.addWatermark(value, Crypto.watermarkTag(spaces[ch.ws].key, ch.id, u)) }));
         if (!r) return;
         if (openCh === ch.id) { chat.clearText(); fresh = null; $("thread").querySelector(".new-line")?.remove(); }
-        addToChannel(ch.id, { dir: "out", text: value, ts: r.ts, n: r.n });
+        addToChannel(ch.id, { dir: "out", text: value, ts: r.ts, n: r.n, wire: r.wire });
         reportSkipped(ch.id, r.skipped);
         vault.save();
         renderList();
@@ -734,7 +742,7 @@ async function sendFile(file) {
         const r = await fanOut(ch.id, () => ({ t: "file", ...meta }));
         if (!r) return;
         // The delete token stays in this device's vault only; the members' envelopes carry just `meta`.
-        addToChannel(ch.id, { dir: "out", file: meta, del: typeof del === "string" ? del : null, ts: r.ts, n: r.n });
+        addToChannel(ch.id, { dir: "out", file: meta, del: typeof del === "string" ? del : null, ts: r.ts, n: r.n, wire: r.wire });
         reportSkipped(ch.id, r.skipped);
         vault.save();
     } finally {
@@ -1013,11 +1021,11 @@ async function handleIncoming(m, id) {
             // A missing, extra or wrong leak mark would let someone frame another member. Refuse it.
             return drop(m, id, ch.id, "Dropped a message from " + sender + ": its leak mark wasn't the one made for you.");
         }
-        addToChannel(ch.id, { dir: "in", from: sender, text: body.text, ts });
+        addToChannel(ch.id, { dir: "in", from: sender, text: body.text, ts, wire: m.payload });
     } else if (body && body.t === "file" && ID_RE.test(String(body.id)) && typeof body.name === "string" && Number.isInteger(body.size) && body.size > 0 && body.size <= MAX_FILE
         && typeof body.key === "string" && typeof body.hash === "string" && typeof body.mime === "string") {
         const file = { id: body.id, name: cleanName(body.name), size: body.size, mime: body.mime.slice(0, 100), key: body.key, hash: body.hash };
-        addToChannel(ch.id, { dir: "in", from: sender, file, ts });
+        addToChannel(ch.id, { dir: "in", from: sender, file, ts, wire: m.payload });
     } else {
         return drop(m, id, ch.id, "Dropped a message in a format this app doesn't know.");
     }

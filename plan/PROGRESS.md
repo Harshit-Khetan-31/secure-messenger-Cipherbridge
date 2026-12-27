@@ -303,3 +303,8 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   (recording, print RESULTS.md, 2 screenshots); the attack-table screenshot must be retaken (19 rows).
 - 2026-12-04 LIVE: 3e374e4 deployed on Render and checked by the user (PDF stamp, file Delete, refused .txt, Mini App PIN):
   all working. Open: step 8 (user: recording, print RESULTS.md, screenshots incl. a new 19-row attack table).
+- 2026-12-28 step 12.2 + 12.3: the "Clean chat" design is in the web app, home page and Mini App (no server, crypto or format change).
+  New modules: look.js (colours, four signs, bubbles), hero.js (sign-in demo with real crypto.js and throwaway keys), curtain.js
+  (drag the line: the same chat as our server had it, built from the real stored envelopes; tap one = one guessed key, refused).
+  Channel messages now keep one sealed copy (last 50 per channel, max 8 KB each) for that view. New browser test e2e_curtain.
+  Restore point: git tag `before-redesign`. Next: 12.4 Try-to-break-it page at /v2/lab/.

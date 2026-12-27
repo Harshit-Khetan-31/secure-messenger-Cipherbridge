@@ -7,6 +7,7 @@ import { api, readError } from "./api.js";
 import * as vault from "./vault.js";
 import * as Sm2 from "./sm2.js";
 import * as look from "./look.js";      // colours, four signs, bubbles (drawing only)
+import * as curtain from "./curtain.js"; // drag to see the server's side of a chat
 import * as ws from "./workspace.js";   // step 11: channels (shares this screen)
 
 const POLL_MS = 2000;
@@ -56,6 +57,7 @@ export function start(username, keys) {
 
 export function stop() {
     ws.stop();
+    curtain.reset(false);
     clearInterval(pollTimer);
     pollTimer = null;
     for (const p of Object.values(peers)) Crypto.scrub(p.shared);
@@ -376,6 +378,7 @@ export async function openChat(name) {
     keepDraft();
     ws.close();
     current = name;
+    curtain.reset(false);
     clearSearch();
     fresh = { key: name, n: contactStatus(name) === "changed" ? 0 : unreadCount(name) };   // held messages aren't in the history yet
     $("peerSub").textContent = "End-to-end encrypted";
@@ -1213,6 +1216,12 @@ export function wire() {
     $("openGo").addEventListener("click", openPasted);
     $("backBtn").addEventListener("click", () => $("appScreen").classList.remove("chat-open"));
     ws.wire();
+    // The curtain needs a sender's PUBLIC identity key for its honest "try to open it" attempt.
+    curtain.wire((name) => {
+        if (name === me) return myKeys.identity.publicKeyB64;
+        const c = vault.data().contacts[name];
+        return c ? c.identity : "";
+    });
     let searchTimer = null;
     $("search").addEventListener("input", () => {
         clearTimeout(searchTimer);
