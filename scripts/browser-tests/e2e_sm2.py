@@ -30,7 +30,7 @@ def register(page, user):
 
 def seal(page, text):
     page.fill("#text", text)
-    page.click("#sealBtn")
+    page.click("#moreBtn"); page.click("#sealBtn")
     expect(page.locator("#sealDialog")).to_be_visible(timeout=10000)
     sealed = page.locator("#sealOut").inner_text().strip()
     page.click("#sealClose")
@@ -38,7 +38,7 @@ def seal(page, text):
 
 
 def try_open(page, sealed):
-    page.click("#openSm2Btn")
+    page.click("#youBtn"); page.click("#openSm2Btn")
     page.fill("#openInput", sealed)
     page.click("#openGo")
 

@@ -107,6 +107,18 @@ a screen recording as backup, print `docs/RESULTS.md`. After the presentation: s
 - A copied initData string works for up to 1 hour (documented in THREAT_MODEL).
 - Only one tab per account at a time: opening a second tab signs the first one out (by design, keeps the vault consistent).
 
+- 2026-12-28 step 12 started (plan/STEP-12.md). 12.1: three clickable design samples in `design/mockups/` (sealed.html, night.html,
+  campus.html; fake data, not committed, OFL fonts stored locally). Clicked through in Edge, no page errors. App code not touched.
+  User asked for something more minimal, as easy as WhatsApp: 4th sample `clean.html` (one list for chats and channels, security in the
+  contact panel, one accent colour).
+  User likes `clean.html`; v2 adds: a sign-in page with a live 'you write / server gets / Bob reads' demo, drafts, message search,
+  new-message line, emoji panel, new-chat screen, and two touches of our own: the curtain (drag to see the server's copy; replaces
+  the Server view switch) and a chat background drawn from the safety number (an extra hint, never a replacement for comparing it).
+  Next: the user picks a look, then tag `before-redesign` and start 12.2.
+  v3 (28 Dec, still a sample): each chat has four named signs picked from the safety number (Plane, Moon, Bell...), an
+  interactive server side behind the curtain (Who / When / Size / Words), 'Be the attacker' on the sign-in page, pinning.
+  Click-through checks pass. Waiting for the user's final OK before 12.2.
+
 ## Ideas / later
 - One-tap "Open" button under every sealed Telegram message: the server keeps the sealed text under a short id (still only
   ciphertext), the button opens the Mini App with that id and decrypts on the receiver's phone. No forwarding or pasting.

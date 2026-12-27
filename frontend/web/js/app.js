@@ -6,9 +6,12 @@ import { $, el, icon, toast, sleep, nextFrame, confirmDialog } from "./dom.js";
 import { api, readError, setToken, whenUnauthorized } from "./api.js";
 import * as vault from "./vault.js";
 import * as chat from "./chat.js";
+import * as hero from "./hero.js";
+import { paintAvatar } from "./look.js";
 import { PREFIX } from "./sm2.js";
 
 let mode = "login";
+let knownUser = null;       // the account this browser last used, if its locked keys are still here
 // Step 10a: /v2/#verify=<token> and /v2/#reset=<token> come from emails. The part after '#' never reaches a server or its
 // logs. Take the token, then remove it from the address bar (and so from the browser history).
 const linkParams = new URLSearchParams(location.hash.slice(1));
@@ -64,19 +67,57 @@ function show(screen) {
 }
 
 // ---------- sign-in form ----------
-$("authTabs").addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-mode]");
-    if (!b) return;
-    mode = b.dataset.mode;
+function paintMode() {
     $("authTabs").dataset.index = mode === "login" ? "0" : "1";
-    for (const t of $("authTabs").querySelectorAll("button")) t.setAttribute("aria-selected", String(t === b));
-    $("authTitle").textContent = mode === "login" ? "Sign in" : "Create your account";
+    for (const t of $("authTabs").querySelectorAll("button")) t.setAttribute("aria-selected", String(t.dataset.mode === mode));
+    $("authTitle").textContent = mode === "login" ? "Welcome back" : "Create your account";
     $("authSubmit").textContent = mode === "login" ? "Sign in" : "Create account";
     $("password").autocomplete = mode === "login" ? "current-password" : "new-password";
     $("emailField").hidden = mode === "login";
     $("forgotBtn").hidden = mode !== "login";
+    $("passMeter").hidden = mode === "login";
+    $("passField").querySelector(".field-hint").hidden = mode === "login" && !$("passField").classList.contains("has-error");
+    const known = mode === "login" && !!knownUser;
+    $("knownUser").hidden = !known;
+    $("userField").hidden = known;
+    if (known) { $("username").value = knownUser; $("knownName").textContent = knownUser; paintAvatar($("knownAvatar"), knownUser); }
+    paintMeter();
+}
+
+// Remembers which account to show, only the name (the vault's storage key already contains it).
+function recallUser() {
+    knownUser = null;
+    if (verifyToken || resetToken) return;
+    try {
+        const last = localStorage.getItem("sm.lastUser");
+        if (last && /^[a-z0-9_-]{1,50}$/.test(last) && vault.hasVault(last)) knownUser = last;
+    } catch (e) { /* storage blocked: just ask for the username */ }
+}
+
+$("authTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-mode]");
+    if (!b || b.dataset.mode === mode) return;
+    mode = b.dataset.mode;
+    if (knownUser) $("username").value = "";
+    setFieldError($("userField"));
+    setFieldError($("passField"));
     setFormError("");
+    paintMode();
 });
+$("knownNot").addEventListener("click", () => { knownUser = null; $("username").value = ""; $("password").value = ""; paintMode(); $("username").focus(); });
+
+// A rough guide only: length matters most, so that is what it measures.
+function paintMeter() {
+    const n = $("password").value.length;
+    $("passMeter").dataset.level = !n ? 0 : n < 8 ? 1 : n < 14 ? 2 : 3;
+    if (mode === "register" && !$("passField").classList.contains("has-error")) {
+        $("passField").querySelector(".field-hint").textContent = !n ? "At least 8 characters. A short sentence works well."
+            : n < 8 ? "Too short: " + (8 - n) + " more" : n < 14 ? "Good. Longer is stronger." : "Long. Don't reuse it anywhere else.";
+    }
+}
+$("password").addEventListener("input", () => { $("passField").classList.remove("has-error"); paintMeter(); });
+for (const type of ["keydown", "keyup"]) $("password").addEventListener(type, (e) => { if (e.getModifierState) $("capsHint").hidden = !e.getModifierState("CapsLock"); });
+$("password").addEventListener("blur", () => { $("capsHint").hidden = true; });
 $("showPass").addEventListener("click", () => {
     const shown = $("password").type === "text";
     $("password").type = shown ? "password" : "text";
@@ -86,7 +127,9 @@ $("showPass").addEventListener("click", () => {
 for (const f of [$("userField"), $("passField"), $("emailField"), $("forgotField"), $("resetField"), $("emailEditField"), $("emailPassField")]) f.dataset.hint = f.querySelector(".field-hint").textContent;
 function setFieldError(field, msg) {
     field.classList.toggle("has-error", !!msg);
-    field.querySelector(".field-hint").textContent = msg || field.dataset.hint;
+    const hint = field.querySelector(".field-hint");
+    hint.textContent = msg || field.dataset.hint;
+    if (field.id === "passField") hint.hidden = !msg && mode === "login";
 }
 function setFormError(msg) {
     $("formError").textContent = msg;
@@ -100,6 +143,8 @@ async function runSteps(steps) {
     list.replaceChildren(...items);
     list.hidden = false;
     $("authForm").hidden = true;
+    $("authTabs").hidden = true;
+    $("authTitle").textContent = mode === "login" ? "Opening your chats" : "Setting things up";
     setFormError("");
     let result;
     for (let i = 0; i < steps.length; i++) {
@@ -120,7 +165,9 @@ async function runSteps(steps) {
 function resetForm() {
     $("authSteps").hidden = true;
     $("authForm").hidden = false;
+    $("authTabs").hidden = false;
     $("authSubmit").disabled = false;
+    paintMode();
 }
 
 async function publishKeys(keys) {
@@ -199,7 +246,7 @@ async function signIn(username, password) {
 
 $("authForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const username = $("username").value.trim().toLowerCase();
+    const username = mode === "login" && knownUser ? knownUser : $("username").value.trim().toLowerCase();
     const password = $("password").value;
     let ok = true;
     if (!/^[a-z0-9_-]{1,50}$/.test(username)) { setFieldError($("userField"), "Use 1–50 lowercase letters, numbers, _ or -"); ok = false; } else setFieldError($("userField"));
@@ -220,6 +267,7 @@ $("authForm").addEventListener("submit", async (e) => {
         resetForm();
         signedInAs = username;
         currentKeys = keys;
+        try { localStorage.setItem("sm.lastUser", username); } catch (e) { /* storage blocked */ }
         if (tabs) tabs.postMessage({ type: "active", user: username, tab: tabId });
         vault.whenConflict(() => signOutLocal(OTHER_TAB_MESSAGE, { save: false }));
         show("appScreen");
@@ -245,7 +293,7 @@ function showAuthPanel(which) {          // "login" | "forgot" | "reset"
     $("resetForm").hidden = which !== "reset";
     $("authTabs").hidden = which !== "login";
     $("authTitle").textContent = which === "forgot" ? "Reset your password" : which === "reset" ? "Choose a new password"
-        : (mode === "login" ? "Sign in" : "Create your account");
+        : (mode === "login" ? "Welcome back" : "Create your account");
 }
 $("forgotBtn").addEventListener("click", () => { $("forgotNote").hidden = true; showAuthPanel("forgot"); $("forgotEmail").focus(); });
 $("forgotBack").addEventListener("click", () => showAuthPanel("login"));
@@ -299,8 +347,9 @@ if (verifyToken) {
         .catch(() => toast("The server can't be reached. Open the link again.", "danger"));
 }
 
-// Email for an existing account (the envelope button next to the theme switch).
+// Email for an existing account (in the "You" panel).
 $("emailBtn").addEventListener("click", async () => {
+    $("youDialog").close();
     $("emailState").textContent = "Loading…";
     $("emailInput").value = "";
     $("emailPassword").value = "";
@@ -397,7 +446,7 @@ async function offerPhrase(username, keys, first) {
         $("phrasePrint").onclick = () => window.print();
         $("phraseSkip").onclick = () => {
             finish(false);
-            toast(first ? "No recovery phrase yet. Create one any time with the shield button." : "Cancelled. Your old phrase (if any) still works.");
+            toast(first ? "No recovery phrase yet. Create one any time under You." : "Cancelled. Your old phrase (if any) still works.");
         };
         d.oncancel = (e) => { e.preventDefault(); $("phraseSkip").onclick(); };
         $("phraseNext").onclick = async () => {
@@ -430,6 +479,7 @@ async function offerPhrase(username, keys, first) {
 }
 
 $("recoveryBtn").addEventListener("click", async () => {
+    $("youDialog").close();
     if (!signedInAs || !currentKeys) return;
     const ok = await confirmDialog({
         title: "Create a new recovery phrase?",
@@ -482,10 +532,15 @@ function signOutLocal(message, options) {
     if (!signedInAs && !message) return;
     signedInAs = null;
     currentKeys = null;
+    for (const d of document.querySelectorAll("dialog[open]")) d.close();     // an open panel would cover the sign-in page
     chat.stop();
     vault.lock(options);
     setToken(null);
     $("appScreen").classList.remove("chat-open");
+    mode = "login";
+    $("password").value = "";
+    recallUser();
+    paintMode();
     show("authScreen");
     if (message) toast(message);
 }
@@ -503,9 +558,12 @@ window.addEventListener("sm-taken-over", () => signOutLocal("Another browser sig
 if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/v2/sw.js", { scope: "/v2/" }).catch(() => { /* the app works without it */ });
 }
+recallUser();
+paintMode();
 chat.wire();
 Crypto.init().then(() => {
     $("cryptoStatus").hidden = true;
+    hero.start();
 }).catch(() => {
     setFormError("The encryption library didn't load. Reload the page.");
 });

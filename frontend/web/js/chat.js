@@ -2,10 +2,11 @@
 // All crypto goes through window.Crypto (frontend/shared/crypto.js). The server only ever sees
 // the JSON envelope built in send().
 
-import { $, el, icon, toast, scramble, noise, sleep, askPassword, timeLabel, dayLabel } from "./dom.js";
+import { $, el, icon, toast, scramble, noise, sleep, askPassword, shortWhen, reduceMotion } from "./dom.js";
 import { api, readError } from "./api.js";
 import * as vault from "./vault.js";
 import * as Sm2 from "./sm2.js";
+import * as look from "./look.js";      // colours, four signs, bubbles (drawing only)
 import * as ws from "./workspace.js";   // step 11: channels (shares this screen)
 
 const POLL_MS = 2000;
@@ -22,6 +23,9 @@ let ticks = 0;
 let polling = false;
 let takenOverSignalled = false;   // tell the app only once that another browser took this account over
 let usersCache = { at: 0, list: [] };
+let drafts = {};                  // chat key -> { text, sensitive }: unsent text, kept in memory only, never saved
+let filter = "all";               // chat list: "all" | "unread" | "workspaces"
+let fresh = null;                 // { key, n }: how many messages were new when this chat was opened
 let shareHandler = null;          // set by the Telegram Mini App: shares a 🔒SM2 string into a Telegram chat
 
 export function setShareHandler(fn) { shareHandler = fn; }
@@ -36,8 +40,13 @@ export function start(username, keys) {
     current = null;
     peers = {};
     liveSecrets = {};
+    drafts = {};
+    fresh = null;
+    setFilter("all");
+    clearSearch();
     $("meName").textContent = me;
-    $("meAvatar").textContent = me[0];
+    look.paintAvatar($("meAvatar"), me);
+    look.paintAvatar($("youAvatar"), me);
     renderChatList();
     showEmptyConvo();
     poll();
@@ -55,6 +64,10 @@ export function stop() {
     myKeys = null;
     me = null;
     current = null;
+    drafts = {};
+    fresh = null;
+    $("text").value = "";
+    clearSearch();
     $("thread").replaceChildren();
     $("chatList").replaceChildren();
 }
@@ -133,10 +146,13 @@ function paintTrust() {
         chip.className = cls;
         chip.dataset.state = status;
         chip.replaceChildren(icon(ic, "icon-sm"), el("span", { text: label }));
+        paintIntro();
     }
     const blocked = status === "changed" || status === "bad";
     $("composer").classList.toggle("blocked", blocked);
     $("text").disabled = blocked;
+    $("text").placeholder = blocked ? "Check " + current + "'s key to keep chatting" : "Message";
+    paintWall();
 
     const slot = $("bannerSlot");
     const existing = slot.firstElementChild;
@@ -156,18 +172,42 @@ function paintTrust() {
     slot.replaceChildren(banner);
 }
 
-// ---------- safety number dialog ----------
+// The safety number for a chat. Before the server's keys are loaded, it is worked out from the key we remembered.
+function fingerprintOf(name) {
+    if (peers[name] && peers[name].fingerprint) return peers[name].fingerprint;
+    const c = vault.data().contacts[name];
+    return c ? Crypto.computeFingerprint(myKeys.identity.publicKeyB64, c.pending || c.identity) : null;
+}
+
+function paintWall() {
+    if (current) look.paintWallpaper($("convo"), current, fingerprintOf(current));
+}
+
+// ---------- contact panel: safety number and the four signs ----------
 function openSafety(changed) {
     const peer = current;
     const p = peers[peer];
-    if (!p) return;
-    const groups = p.fingerprint.split(" ");
-    $("safetyTitle").textContent = changed ? peer + "'s security key changed" : "Verify " + peer;
-    $("safetyText").textContent = changed
-        ? "This happens when " + peer + " signs in on a new browser, or if someone is trying to intercept your chat. Compare this new number with " + peer + " in person or on a call before you continue."
-        : "Compare this number with " + peer + " in person or on a call. If it matches on both screens, nobody is sitting in the middle.";
-    $("safetyNumber").replaceChildren(...groups.map((g) => el("span", { text: g })));
+    if (!p || !p.fingerprint) {
+        return toast(p ? peer + "'s keys failed the signature check, so there is no safety number to compare." : "Still checking " + peer + "'s keys. Try again in a moment.", "danger");
+    }
+    const c = vault.data().contacts[peer];
     const verified = contactStatus(peer) === "verified";
+    look.paintAvatar($("safetyAvatar"), peer);
+    $("safetyName").textContent = peer;
+    $("safetyTitle").textContent = changed ? "Is this still " + peer + "?" : "Safety number";
+    $("safetyText").textContent = changed
+        ? "The security key changed. This happens when " + peer + " signs in on a new browser, or if someone is trying to intercept your chat. Compare this new number with " + peer + " in person or on a call before you continue."
+        : "Compare this number with " + peer + " in person or on a call. If it matches on both screens, nobody is sitting in the middle.";
+    $("safetyNumber").replaceChildren(...p.fingerprint.split(" ").map((g) => el("span", { text: g })));
+    const hint = el("p", { class: "fine-print", text: "The signs are only a quick hint. The number above is the real check." });
+    $("safetySigns").className = changed ? "signs-changed" : "";
+    $("safetySigns").replaceChildren(...(changed
+        ? [el("p", { text: "Your four signs with " + peer + " used to be" }),
+            look.signRow(Crypto.computeFingerprint(myKeys.identity.publicKeyB64, c.identity), peer, "old"),
+            el("p", { text: "Now they are" }), look.signRow(p.fingerprint, peer), hint]
+        : [el("strong", { text: "Your four signs" }),
+            el("p", { text: peer + " sees the same four behind your chat. Ask: “Do you see " + look.signNames(p.fingerprint) + "?”" }),
+            look.signRow(p.fingerprint, peer), hint]));
     $("safetyConfirm").textContent = changed ? "I checked, continue" : (verified ? "Still matches" : "Numbers match");
     $("safetyLater").textContent = changed ? "Keep blocked" : "Not now";
     $("safetyDialog").dataset.changed = changed ? "1" : "";
@@ -221,45 +261,123 @@ function lastTs(name) {
     return h.length ? h[h.length - 1].ts : 0;
 }
 
-function summary(item) {
-    if (!item) return "No messages yet";
-    if (item.kind === "notice") return item.text;
-    const prefix = item.dir === "out" ? "You: " : "";
-    if (item.sensitive) return prefix + "Sensitive message";
-    return prefix + item.text;
+// One short line about the last message. Returns [icon or null, text, style].
+function summary(name, item) {
+    const status = contactStatus(name);
+    if (status === "changed" || status === "bad") return ["alert", status === "bad" ? "Keys failed the check" : "Security key changed", "danger"];
+    const draft = drafts[name];
+    if (draft && name !== current) return ["pen", draft.sensitive ? "Sensitive draft" : draft.text, "draft"];
+    if (!item) return [null, vault.data().unread[name] ? "New message" : "Say hello", ""];
+    if (item.kind === "notice") return [item.tone === "neutral" ? "info" : "alert", item.text, item.tone === "neutral" ? "" : "danger"];
+    if (item.sensitive) return ["clock", (item.dir === "out" ? "You: " : "") + "Sensitive message", ""];
+    return [null, (item.dir === "out" ? "You: " : "") + item.text, ""];
+}
+
+// How many unread messages a chat has (older vaults stored just `true`).
+export function unreadCount(key) { return Number(vault.data().unread[key] || 0); }
+export function addUnread(key) { vault.data().unread[key] = unreadCount(key) + 1; }
+
+// One row of the list. Used for people here and for channels (workspace.js).
+export function listRow({ key, cls, name, group, mark, when, last, current: open, onOpen }) {
+    const d = vault.data();
+    const n = unreadCount(key);
+    const pinned = !!d.pins[key];
+    const [ic, text, tone] = last;
+    return el("button", { type: "button", class: "row " + cls + (n ? " new" : ""), "data-key": key, "aria-current": String(open), onclick: onOpen,
+        oncontextmenu: (e) => { e.preventDefault(); rowMenu(key, e.currentTarget, e); } },
+        look.avatar(name, group),
+        el("span", { class: "name" }, el("span", { text: name }), mark),
+        el("span", { class: "when" }, pinned ? icon("pin", "icon-sm") : null, when ? shortWhen(when) : ""),
+        el("span", { class: "last " + tone }, ic ? icon(ic, "icon-sm") : null, el("span", { text })),
+        n ? el("span", { class: "unread", "aria-label": n + " unread", text: n > 99 ? "99+" : String(n) }) : el("span"));
 }
 
 export function renderChatList() {
     const d = vault.data();
     if (!d) return;
-    const names = chatNames();
-    if (!names.length) {
-        $("chatList").replaceChildren(el("p", { class: "list-empty", text: "No chats yet. Search for a username above to start one." }));
-        return;
-    }
-    $("chatList").replaceChildren(...names.map((name) => {
+    const had = document.activeElement && document.activeElement.closest(".row") ? document.activeElement.dataset.key : null;
+    const people = chatNames().map((name) => {
         const h = d.history[name] || [];
-        const last = h[h.length - 1];
-        const status = contactStatus(name);
-        const mark = status === "verified" ? icon("check", "icon-sm state-ok")
-            : (status === "changed" || status === "bad") ? icon("alert", "icon-sm state-danger") : null;
-        return el("button", { class: "chat-item", "aria-current": String(name === current), onclick: () => openChat(name) },
-            el("span", { class: "avatar", text: name[0] }),
-            el("span", { class: "name" }, el("span", { text: name }), mark),
-            el("span", { class: "when", text: last ? timeLabel(last.ts) : "" }),
-            el("span", { class: "last", text: summary(last) }),
-            d.unread[name] ? el("span", { class: "unread", "aria-label": "Unread" }) : el("span"));
-    }));
+        return { key: name, ts: lastTs(name), draw: () => listRow({ key: name, cls: "chat-item", name, last: summary(name, h[h.length - 1]), when: lastTs(name),
+            mark: contactStatus(name) === "verified" ? icon("check", "icon-sm state-ok") : null, current: name === current, onOpen: () => openChat(name) }) };
+    });
+    let rows = filter === "workspaces" ? [] : [...people, ...ws.channelRows()];
+    if (filter === "unread") rows = rows.filter((r) => unreadCount(r.key));
+    rows.sort((a, b) => Number(!!d.pins[b.key]) - Number(!!d.pins[a.key]) || b.ts - a.ts);
+    ws.paintGroups(filter);
+    $("wsTools").hidden = filter !== "workspaces";
+    if (rows.length) $("chatList").replaceChildren(...rows.map((r) => r.draw()));
+    else if (filter === "workspaces") $("chatList").replaceChildren();
+    else if (filter === "unread") $("chatList").replaceChildren(el("p", { class: "list-empty", text: "You're all caught up." }));
+    else $("chatList").replaceChildren(el("div", { class: "list-empty" }, el("p", { text: "No chats yet. All you need is a friend's username." }),
+        el("button", { class: "btn btn-primary", onclick: newChat }, el("span", { text: "Start a chat" }))));
+    if (had) [...document.querySelectorAll(".lists .row")].find((r) => r.dataset.key === had)?.focus({ preventScroll: true });
 }
 
-function showEmptyConvo() {
+function setFilter(name) {
+    filter = name;
+    for (const b of $("filters").children) b.setAttribute("aria-pressed", String(b.dataset.filter === name));
+}
+
+// Right-click (or long-press) on a row: pin, mark unread, details.
+function rowMenu(key, row, e) {
+    closePopups();
+    const d = vault.data();
+    const act = (ic, text, fn) => el("button", { type: "button", onclick: () => { closePopups(); fn(); vault.save(); renderChatList(); } }, icon(ic), el("span", { text }));
+    const channel = key.startsWith("#");
+    const menu = el("div", { class: "row-menu" },
+        act("pin", d.pins[key] ? "Unpin" : "Pin to top", () => { if (d.pins[key]) delete d.pins[key]; else d.pins[key] = true; }),
+        act("dot", unreadCount(key) ? "Mark as read" : "Mark as unread", () => { if (unreadCount(key)) delete d.unread[key]; else d.unread[key] = 1; }),
+        act("shield", channel ? "Channel members" : "Safety number", async () => {
+            if (channel) { ws.openChannel(key.slice(1)); ws.chipClick(); }
+            else { await openChat(key); if (current === key) openSafety(contactStatus(key) === "changed"); }
+        }));
+    const r = row.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(e.clientX || r.left + 40, window.innerWidth - 226)) + "px";
+    menu.style.top = Math.max(8, Math.min(e.clientY || r.bottom, window.innerHeight - 160)) + "px";
+    $("appScreen").append(menu);
+    menu.firstChild.focus();
+}
+
+function closePopups() {
+    document.querySelector(".row-menu")?.remove();
+    for (const [menu, button] of [["moreMenu", "moreBtn"], ["faces", "faceBtn"]]) {
+        $(menu).hidden = true;
+        $(button).setAttribute("aria-expanded", "false");
+    }
+}
+
+export function showEmptyConvo() {
     $("convoEmpty").hidden = false;
     $("convoMain").hidden = true;
 }
 
+// ---------- drafts: unsent text stays with its own chat ----------
+function openKey() { return current || ws.openKey(); }
+
+function keepDraft() {
+    const key = openKey();
+    if (!key) return;
+    const text = $("text").value;
+    if (text.trim()) drafts[key] = { text, sensitive: sensitive || DLP.scan(text).detected }; else delete drafts[key];
+}
+
+// Called after the new chat is open, so the right rules (1:1 or channel) are applied to the text.
+export function loadDraft(key) {
+    const draft = drafts[key];
+    delete drafts[key];
+    forcedByDlp = false;
+    setSensitive(!!(draft && draft.sensitive && current));
+    $("text").value = draft ? draft.text : "";
+    onType();
+}
+
 export async function openChat(name) {
+    keepDraft();
     ws.close();
     current = name;
+    clearSearch();
+    fresh = { key: name, n: contactStatus(name) === "changed" ? 0 : unreadCount(name) };   // held messages aren't in the history yet
     $("peerSub").textContent = "End-to-end encrypted";
     // Neutral chip until this contact's keys are checked (a channel may have left a green one).
     $("trustChip").className = "chip chip-warn";
@@ -267,12 +385,14 @@ export async function openChat(name) {
     $("convoEmpty").hidden = true;
     $("convoMain").hidden = false;
     $("peerName").textContent = name;
-    $("peerAvatar").textContent = name[0];
+    look.paintAvatar($("peerAvatar"), name);
     $("trustChip").dataset.state = "";
     $("bannerSlot").replaceChildren();
     delete vault.data().unread[name];
     vault.save();
+    paintWall();
     renderThread();
+    loadDraft(name);
     renderChatList();
     $("appScreen").classList.add("chat-open");
     try {
@@ -280,55 +400,88 @@ export async function openChat(name) {
     } catch (e) {
         toast(e.message, "danger");
     }
-    if (current === name) { paintTrust(); renderChatList(); }
-    $("text").focus({ preventScroll: true });
+    if (current === name) { paintTrust(); paintIntro(); renderChatList(); focusText(); }
+}
+
+// On a phone, focusing the box would pop up the keyboard over the chat, so wait for a tap.
+export function focusText() {
+    if (window.matchMedia("(min-width: 761px)").matches && !document.querySelector("dialog[open]")) $("text").focus({ preventScroll: true });
 }
 
 // ======================================================================
 // Drawing the conversation
 // ======================================================================
+function introNode() {
+    const fp = fingerprintOf(current);
+    const known = contactStatus(current) === "verified";
+    return el("button", { type: "button", class: "intro", id: "intro", onclick: () => openSafety(contactStatus(current) === "changed") },
+        icon("lock", "icon-sm"),
+        el("span", { text: contactStatus(current) === "changed" ? "This chat's safety number changed, and so did its four signs. Check it before you write."
+            : "Only you and " + current + " can read this chat." + (known ? "" : " Compare safety numbers to be sure it's really them.") }),
+        fp ? look.miniSigns(fp) : null);
+}
+
+function paintIntro() {
+    const old = $("intro");
+    if (old && current) old.replaceWith(introNode());
+}
+
 function renderThread() {
     const items = vault.data().history[current] || [];
-    const nodes = [];
+    const live = new Map((liveSecrets[current] || []).map((card) => [card.sealedItem, card]));
+    const nodes = [introNode()];
+    const firstNew = fresh && fresh.key === current && fresh.n && items.length && items[items.length - 1].dir !== "out" ? Math.max(0, items.length - fresh.n) : -1;
     let lastDay = null;
-    for (const item of items) {
-        const day = dayLabel(item.ts);
-        if (day !== lastDay) { nodes.push(el("div", { class: "day", text: day })); lastDay = day; }
-        nodes.push(renderItem(item));
-    }
-    for (const card of liveSecrets[current] || []) nodes.push(card);
-    if (!nodes.length) {
-        nodes.push(el("div", { class: "thread-empty" },
-            el("p", { text: "No messages with " + current + " yet." }),
-            el("p", { text: "Before you share anything sensitive, compare your safety number." }),
-            el("button", { class: "btn btn-quiet", onclick: () => openSafety(contactStatus(current) === "changed") }, icon("shield", "icon-sm"), el("span", { text: "Compare safety number" }))));
+    items.forEach((item, k) => {
+        const day = look.dayNode(item.ts);
+        if (day.textContent !== lastDay) { nodes.push(day); lastDay = day.textContent; }
+        if (k === firstNew) nodes.push(look.newLine(items.length - firstNew));
+        // A sensitive message that is still waiting shows its card, not the "opened once" line.
+        nodes.push(live.get(item) || renderItem(item));
+        live.delete(item);
+    });
+    nodes.push(...live.values());
+    if (nodes.length === 1) {
+        const say = (text) => el("button", { type: "button", class: "btn", onclick: () => { $("text").value = text; onType(); send(); } }, el("span", { text }));
+        nodes.push(el("div", { class: "thread-empty" }, look.avatar(current), el("strong", { text: current }),
+            el("p", { text: "No messages yet. Start with something short." }),
+            el("div", { class: "says" }, say("Hi! 👋"), say("Is this really you?"), say("Can we talk?"))));
     }
     $("thread").replaceChildren(...nodes);
     scrollDown();
 }
 
-function scrollDown() {
+export function scrollDown() {
     const t = $("thread");
     t.scrollTop = t.scrollHeight;
 }
 
+// Adds one message to the open chat: a new day line if needed, and only scrolls if the reader is already at the bottom.
+export function place(node, ts, always) {
+    const t = $("thread");
+    const atEnd = t.scrollHeight - t.scrollTop - t.clientHeight < 160;
+    t.querySelector(".thread-empty")?.remove();
+    const day = look.dayNode(ts);
+    const days = t.querySelectorAll(".day");
+    if (!days.length || days[days.length - 1].textContent !== day.textContent) t.append(day);
+    node.classList.add("enter");
+    t.append(node);
+    if (atEnd || always) scrollDown(); else $("downBtn").hidden = false;
+}
+
+export async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); toast("Copied"); } catch (e) { toast("Couldn't copy. Select the text instead.", "danger"); }
+}
+
 function renderItem(item) {
-    if (item.kind === "notice") {
-        return el("div", { class: "notice" + (item.tone === "neutral" ? " neutral" : ""), role: item.tone === "neutral" ? null : "alert" },
-            icon(item.tone === "neutral" ? "info" : "alert", "icon-sm"), el("span", { text: item.text }));
-    }
+    if (item.kind === "notice") return look.noticeNode(item);
     if (item.sensitive) {
-        return el("div", { class: "msg " + item.dir },
-            el("div", { class: "bubble gone-bubble" }, icon("flame", "icon-sm"),
-                el("span", { text: item.dir === "out" ? "Sensitive message (not kept on this device)" : "Sensitive message (opened once, not kept)" })),
-            el("div", { class: "meta" }, el("span", { text: timeLabel(item.ts) })));
+        return look.messageNode({ item, cls: "gone-bubble",
+            body: item.dir === "out" ? "Sensitive message (not kept on this device)" : "Sensitive message (opened once, not kept)",
+            seal: item.wire ? { text: "Sensitive, disappears for " + current } : null, onSeal: () => showProtection(item) });
     }
-    return el("div", { class: "msg " + item.dir },
-        el("div", { class: "bubble", text: item.text }),
-        el("div", { class: "meta" },
-            el("span", { text: timeLabel(item.ts) }),
-            el("button", { onclick: () => showProtection(item), "aria-label": "How this message was protected" },
-                icon("lock", "icon-sm lock"), el("span", { text: itemLabel(item) }))));
+    return look.messageNode({ item, body: item.text, copy: () => copyText(item.text),
+        seal: { text: itemLabel(item), icon: item.via === "telegram" ? "plane" : "seal" }, onSeal: () => showProtection(item) });
 }
 
 function itemLabel(item) {
@@ -340,8 +493,8 @@ function addNotice(peer, text, tone) {
     const item = { kind: "notice", tone: tone || "danger", text, ts: Date.now() };
     vault.addHistory(peer, item);
     vault.save();
-    if (peer === current) { $("thread").append(renderItem(item)); scrollDown(); }
-    else vault.data().unread[peer] = true;
+    if (peer === current) place(renderItem(item), item.ts);
+    else addUnread(peer);
     renderChatList();
 }
 
@@ -378,12 +531,14 @@ export function setSensitive(on) {
     sensitive = on;
     $("sensitiveBtn").setAttribute("aria-pressed", String(on));
     $("options").hidden = !on;
+    $("composer").classList.toggle("hushed", on);
 }
 
 export function onType() {
     const text = $("text");
     text.style.height = "auto";
     text.style.height = Math.min(text.scrollHeight, 140) + "px";
+    $("sendBtn").classList.toggle("off", !text.value.trim());
     const scan = DLP.scan(text.value);
     $("dlp").hidden = !scan.detected;
     if (ws.isOpen()) {
@@ -400,6 +555,14 @@ export function onType() {
         forcedByDlp = false;
     }
     $("sensitiveBtn").disabled = scan.detected;
+    $("sensitiveOff").hidden = scan.detected;
+}
+
+// Empties the box and everything that depends on it (send button, height, warning).
+export function clearText() {
+    $("text").value = "";
+    forcedByDlp = false;
+    onType();
 }
 
 function selectedTtl() {
@@ -469,18 +632,18 @@ export async function send() {
     const wire = JSON.stringify(env);
 
     // Clear the composer right away, then play the seal animation while the request is in flight.
-    textBox.value = "";
-    textBox.style.height = "auto";
-    $("dlp").hidden = true;
-    $("sensitiveBtn").disabled = false;
+    clearText();
     setSensitive(false);
+    fresh = null;
+    $("thread").querySelector(".new-line")?.remove();
 
-    const bubble = el("div", { class: "bubble sealing", text: value });
-    const meta = el("div", { class: "meta" }, el("span", { class: "spinner mini" }), el("span", { text: "Encrypting" }));
-    const node = el("div", { class: "msg out" }, bubble, meta);
-    $("thread").querySelector(".thread-empty")?.remove();
-    $("thread").append(node);
-    scrollDown();
+    const words = el("span", { class: "words", text: value });
+    const node = look.messageNode({ item: { dir: "out", ts: header.timestamp }, body: words });
+    const bubble = node.querySelector(".bubble");
+    const meta = node.querySelector(".meta");
+    meta.append(el("span", { class: "spinner mini" }), el("span", { class: "sr-only", text: "Encrypting" }));
+    bubble.classList.add("sealing");
+    place(node, header.timestamp, true);
 
     const scrambled = envelope.ciphertextB64.slice(0, Math.max(16, Math.min(value.length + 12, 64)));
     const request = api("/api/messages", {
@@ -489,12 +652,12 @@ export async function send() {
         // server deletes expired messages; that timer is the one hint left (see THREAT_MODEL).
         body: JSON.stringify({ recipient: peer, payload: wire, ttl_seconds: ttl }),
     });
-    await scramble(bubble, value, scrambled, 520);
-    await sleep(240);
+    await scramble(words, value, scrambled, 380);
+    await sleep(200);
 
     let resp;
     try { resp = await request; } catch (e) { resp = null; }
-    await scramble(bubble, scrambled, value, 360);
+    await scramble(words, scrambled, value, 260);
     bubble.classList.remove("sealing");
 
     if (!resp || !resp.ok) {
@@ -508,11 +671,9 @@ export async function send() {
     if (isSensitive) delete item.text; // sensitive text is never written to this device
     vault.addHistory(peer, item);
     vault.save();
-    meta.replaceChildren(
-        el("span", { text: timeLabel(header.timestamp) }),
-        el("button", { onclick: () => showProtection({ ...item, text: value }), "aria-label": "How this message was protected" },
-            icon(isSensitive ? "clock" : "lock", "icon-sm lock"),
-            el("span", { text: isSensitive ? "Sensitive, disappears for " + peer : "Sent encrypted" })));
+    // Left this chat while it was sending: the message is drawn from the history when the chat is opened again.
+    if (node.isConnected) node.replaceWith(renderItem(item)); else if (current === peer) renderThread();
+    if (isSensitive) toast(peer + " can open it for a short time. It isn't kept here.");
     renderChatList();
 }
 
@@ -545,8 +706,9 @@ async function poll() {
 }
 
 function setLive(ok) {
+    $("liveBar").hidden = ok;            // silent while everything works
     $("liveDot").classList.toggle("off", !ok);
-    $("liveText").textContent = ok ? "Checking for new messages" : "Can't reach the server, retrying";
+    $("liveText").textContent = ok ? "" : "Can't reach the server, retrying";
 }
 
 function deleteFromServer(m) {
@@ -605,7 +767,7 @@ async function handleIncoming(m, id) {
     const status = contactStatus(sender);
     if (status === "changed") {
         // Hold it: don't decrypt with keys we haven't approved. It stays on the server until review.
-        if (!vault.data().unread[sender]) { vault.data().unread[sender] = true; vault.save(); renderChatList(); }
+        if (!vault.data().unread[sender]) { vault.data().unread[sender] = 1; vault.save(); renderChatList(); }
         if (current === sender) paintTrust();
         return;
     }
@@ -643,10 +805,11 @@ async function handleIncoming(m, id) {
         }
         Crypto.scrub(messageKey);
         vault.data().seen[sender] = header.counter;
-        vault.addHistory(sender, { dir: "in", sensitive: true, ts: header.timestamp });
+        const item = { dir: "in", sensitive: true, ts: header.timestamp };
+        vault.addHistory(sender, item);
         vault.markProcessed(id);
         if (!vault.flush()) return;
-        addSecretCard(sender, m, header, plaintext);
+        addSecretCard(sender, m, header, plaintext, item);
         return;
     }
 
@@ -664,18 +827,14 @@ async function handleIncoming(m, id) {
     vault.data().seen[sender] = header.counter;
     const item = { dir: "in", text: plaintext, ts: header.timestamp, wire: m.payload };
     vault.addHistory(sender, item);
-    if (sender !== current) vault.data().unread[sender] = true;
+    if (sender !== current) addUnread(sender);
     done(m, id);
-    if (sender === current) {
-        $("thread").querySelector(".thread-empty")?.remove();
-        $("thread").append(renderItem(item));
-        scrollDown();
-    }
+    if (sender === current) place(renderItem(item), item.ts);
     renderChatList();
 }
 
 // ---------- sensitive message card ----------
-function addSecretCard(sender, m, header, plaintext) {
+function addSecretCard(sender, m, header, plaintext, item) {
     const total = Math.max(1, Math.round(header.ttl_seconds - (Date.now() - header.timestamp) / 1000));
     let left = total;
     let windowTotal = total;
@@ -701,14 +860,12 @@ function addSecretCard(sender, m, header, plaintext) {
             el("div", { class: "title" }, el("span", { text: "Sensitive message" }), el("span", { class: "sub", text: rules }))),
         el("div", { class: "secret-body" }, textBox, el("div", { class: "secret-actions" }, reveal, burnBtn)));
     const wrap = el("div", { class: "msg in" }, card);
+    wrap.sealedItem = item;
 
     (liveSecrets[sender] || (liveSecrets[sender] = [])).push(wrap);
-    if (sender === current) {
-        $("thread").querySelector(".thread-empty")?.remove();
-        $("thread").append(wrap);
-        scrollDown();
-    } else {
-        vault.data().unread[sender] = true;
+    if (sender === current) place(wrap, item.ts);
+    else {
+        addUnread(sender);
         vault.save();
     }
     renderChatList();
@@ -787,9 +944,7 @@ export async function sealForTelegram() {
     const item = { dir: "out", text: value, ts: sealed.header.timestamp, wire: JSON.stringify(sealed.env), via: "telegram" };
     vault.addHistory(peer, item);
     vault.save();
-    textBox.value = "";
-    textBox.style.height = "auto";
-    $("dlp").hidden = true;
+    clearText();
     renderThread();
     renderChatList();
     showSealed(peer, text);
@@ -917,20 +1072,84 @@ export async function openSm2(pasted) {
 // ======================================================================
 // New chat search
 // ======================================================================
-export async function search(query) {
-    const box = $("searchResults");
-    const q = query.trim().toLowerCase();
-    if (!q) { box.hidden = true; return; }
+async function findPeople(q) {
     if (Date.now() - usersCache.at > 15000) {
         const resp = await api("/api/users");
         if (resp.ok) usersCache = { at: Date.now(), list: await resp.json() };
     }
-    const hits = usersCache.list.filter((u) => u.includes(q) && u !== me).slice(0, 8);
-    box.replaceChildren(...(hits.length
-        ? hits.map((u) => el("button", { onclick: () => { box.hidden = true; $("search").value = ""; openChat(u); } },
-            el("span", { class: "avatar", text: u[0] }), el("span", { text: u })))
-        : [el("div", { class: "empty", text: "No one called “" + q + "”. Usernames are exact." })]));
+    return usersCache.list.filter((u) => u.includes(q) && u !== me);
+}
+
+function personRow(name, note, onOpen) {
+    return el("button", { type: "button", class: "set", onclick: onOpen }, look.avatar(name),
+        el("span", {}, el("span", { text: name }), note ? el("small", { text: note }) : null));
+}
+
+// The text around a match, with the match itself marked. Built from text nodes only.
+function snippet(text, q) {
+    const at = text.toLowerCase().indexOf(q);
+    const from = Math.max(0, at - 18);
+    return el("small", {}, (from ? "…" : "") + text.slice(from, at), el("mark", { text: text.slice(at, at + q.length) }), text.slice(at + q.length, at + q.length + 60));
+}
+
+// Looks in your chats and the messages kept on this device first (nothing is sent for that), then for usernames.
+export async function search(query) {
+    const box = $("searchResults");
+    const q = query.trim().toLowerCase();
+    if (!q) return clearSearch();
+    const d = vault.data();
+    const head = (text) => el("p", { class: "list-part", text });
+    const out = [];
+    const chats = [...chatNames().map((n) => ({ key: n, title: n, open: () => openChat(n) })), ...ws.channelRows().map((c) => ({ key: c.key, title: c.title, group: true, open: c.open }))];
+    const named = chats.filter((c) => c.title.toLowerCase().includes(q)).slice(0, 8);
+    if (named.length) {
+        out.push(head("Chats"), ...named.map((c) => el("button", { type: "button", class: "set", onclick: c.open }, look.avatar(c.title, c.group), el("span", {}, el("span", { text: c.title })))));
+    }
+    const hits = q.length < 2 ? [] : chats.flatMap((c) => (d.history[c.key] || []).filter((i) => typeof i.text === "string" && i.kind !== "notice" && i.text.toLowerCase().includes(q)).map((item) => ({ c, item })));
+    hits.sort((a, b) => b.item.ts - a.item.ts);
+    const messages = hits.slice(0, 12).map(({ c, item }) => el("button", { type: "button", class: "set", onclick: async () => { const opening = c.open(); jumpTo(item); await opening; } },
+        look.avatar(c.title, c.group), el("span", {}, el("span", { text: c.title }), snippet(item.text, q)), el("time", { text: shortWhen(item.ts) })));
+    if (messages.length) messages.unshift(head("Messages on this device"));
+    const paint = (people) => { box.replaceChildren(...out, ...people, ...messages); };
+    paint([]);
     box.hidden = false;
+    $("lists").hidden = true;
+    const known = new Set(chatNames());
+    const people = (await findPeople(q)).filter((u) => !known.has(u)).slice(0, 8);
+    if ($("search").value.trim().toLowerCase() !== q) return;      // typed on in the meantime
+    paint(people.length ? [head("Start a new chat"), ...people.map((u) => personRow(u, null, () => openChat(u)))] : []);
+    if (!box.childElementCount) box.replaceChildren(el("p", { class: "list-empty", text: "Nothing found for “" + q + "”. Usernames are exact: ask for the spelling." }));
+}
+
+function clearSearch() {
+    $("search").value = "";
+    $("searchResults").hidden = true;
+    $("searchResults").replaceChildren();
+    $("lists").hidden = false;
+}
+
+function jumpTo(item) {
+    const node = [...$("thread").children].find((n) => n.sealedItem === item);
+    if (!node) return;
+    node.scrollIntoView({ block: "center" });
+    node.classList.add("jump");
+    setTimeout(() => node.classList.remove("jump"), 1200);
+}
+
+// ---------- new chat ----------
+function newChat() {
+    $("newUser").value = "";
+    $("newPeople").replaceChildren();
+    $("newDialog").showModal();
+    $("newUser").focus();
+}
+
+async function fillNewPeople() {
+    const q = $("newUser").value.trim().toLowerCase();
+    const people = q ? (await findPeople(q)).slice(0, 8) : [];
+    if ($("newUser").value.trim().toLowerCase() !== q) return;
+    $("newPeople").replaceChildren(...(people.length ? people.map((u) => personRow(u, null, () => { $("newDialog").close(); openChat(u); }))
+        : q ? [el("p", { class: "list-empty", text: "No one called “" + q + "”. Ask them for the exact spelling." })] : []));
 }
 
 // ======================================================================
@@ -942,7 +1161,41 @@ export function wire() {
         if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
     });
     $("sendBtn").addEventListener("click", send);
-    $("sensitiveBtn").addEventListener("click", () => setSensitive(!sensitive));
+    $("sensitiveBtn").addEventListener("click", () => { closePopups(); setSensitive(!sensitive); focusText(); });
+    $("sensitiveOff").addEventListener("click", () => { setSensitive(false); focusText(); });
+    // The + menu and the emoji panel: one open at a time, closed by a click elsewhere or Escape.
+    const popup = (button, menu) => $(button).addEventListener("click", () => {
+        const open = $(menu).hidden;
+        closePopups();
+        $(menu).hidden = !open;
+        $(button).setAttribute("aria-expanded", String(open));
+    });
+    popup("moreBtn", "moreMenu");
+    popup("faceBtn", "faces");
+    $("faces").append(..."😀 😂 🥲 😍 😎 🤔 😴 😭 😅 🙌 👍 👎 👏 🙏 💪 👀 ❤️ 💯 🎉 🔥 ☕ 📚 💻 ✨".split(" ").map((face) =>
+        el("button", { type: "button", text: face, onclick: () => { const t = $("text"); t.setRangeText(face, t.selectionStart, t.selectionEnd, "end"); onType(); t.focus(); } })));
+    document.addEventListener("click", (e) => { if (!e.target.closest(".menu, .faces, .row-menu, #moreBtn, #faceBtn")) closePopups(); });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closePopups();
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && me) { e.preventDefault(); $("search").focus(); }
+    });
+    // Side panels: the close button, or a click beside the panel.
+    for (const dlg of document.querySelectorAll("dialog.side")) {
+        dlg.addEventListener("click", (e) => { if (e.target === dlg || e.target.closest("[data-close]")) dlg.close(); });
+    }
+    $("filters").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (b) { setFilter(b.dataset.filter); renderChatList(); }
+    });
+    for (const id of ["newChatBtn", "fabBtn", "emptyNewBtn"]) $(id).addEventListener("click", newChat);
+    $("newUser").addEventListener("input", () => fillNewPeople().catch(() => {}));
+    $("newUser").addEventListener("keydown", (e) => { if (e.key === "Enter") $("newPeople").querySelector("button")?.click(); });
+    $("newWsBtn").addEventListener("click", () => { $("newDialog").close(); $("wsNewBtn").click(); });
+    $("newJoinBtn").addEventListener("click", () => { $("newDialog").close(); $("wsJoinBtn").click(); });
+    $("youBtn").addEventListener("click", () => $("youDialog").showModal());
+    $("peerBox").addEventListener("click", (e) => { if (!e.target.closest("#trustChip")) $("trustChip").click(); });
+    $("downBtn").addEventListener("click", () => $("thread").scrollTo({ top: $("thread").scrollHeight, behavior: reduceMotion ? "auto" : "smooth" }));
+    $("thread").addEventListener("scroll", () => { const t = $("thread"); $("downBtn").hidden = t.scrollHeight - t.scrollTop - t.clientHeight < 160; });
     $("ttlChips").addEventListener("click", (e) => {
         const b = e.target.closest("button");
         if (!b) return;
@@ -952,9 +1205,9 @@ export function wire() {
     $("safetyConfirm").addEventListener("click", confirmSafety);
     $("safetyLater").addEventListener("click", () => $("safetyDialog").close());
     $("protectClose").addEventListener("click", () => $("protectDialog").close());
-    $("sealBtn").addEventListener("click", sealForTelegram);
+    $("sealBtn").addEventListener("click", () => { closePopups(); sealForTelegram(); });
     $("sealClose").addEventListener("click", () => $("sealDialog").close());
-    $("openSm2Btn").addEventListener("click", () => promptOpen(""));
+    $("openSm2Btn").addEventListener("click", () => { $("youDialog").close(); promptOpen(""); });
     $("openCancel").addEventListener("click", () => $("openDialog").close());
     $("openForm").addEventListener("submit", (e) => { e.preventDefault(); openPasted(); });
     $("openGo").addEventListener("click", openPasted);
@@ -966,11 +1219,8 @@ export function wire() {
         searchTimer = setTimeout(() => search($("search").value).catch(() => {}), 120);
     });
     $("search").addEventListener("keydown", (e) => {
-        if (e.key === "Escape") { $("search").value = ""; $("searchResults").hidden = true; }
+        if (e.key === "Escape") clearSearch();
         if (e.key === "Enter") { const first = $("searchResults").querySelector("button"); if (first) first.click(); }
-    });
-    document.addEventListener("click", (e) => {
-        if (!e.target.closest(".search")) $("searchResults").hidden = true;
     });
     // Browsers slow down timers in background tabs; check straight away when the tab is back.
     document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
@@ -979,10 +1229,13 @@ export function wire() {
 
 // Called by workspace.js when a channel takes over the conversation pane.
 export function leaveForChannel() {
+    keepDraft();
     current = null;
+    clearSearch();
     setSensitive(false);                 // channels have no sensitive messages: never carry the toggle over
     $("bannerSlot").replaceChildren();
     $("composer").classList.remove("blocked");
     $("text").disabled = false;
+    $("text").placeholder = "Message";
     renderChatList();
 }

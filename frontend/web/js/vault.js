@@ -31,7 +31,7 @@ function emptyState() {
     // outFloor: a NEW vault (sign-up, a new browser, the Mini App on another device, or keys restored from the recovery
     // phrase) has no message counters; contacts remember the highest number they saw from this account and would block
     // lower ones as replays. So every new vault starts its counters from the time in seconds.
-    return { contacts: {}, out: {}, seen: {}, tgSeen: {}, processed: [], history: {}, unread: {}, ws: {}, gout: {}, gseen: {}, outFloor: 0 };
+    return { contacts: {}, out: {}, seen: {}, tgSeen: {}, processed: [], history: {}, unread: {}, pins: {}, ws: {}, gout: {}, gseen: {}, outFloor: 0 };
 }
 
 function read(username) {

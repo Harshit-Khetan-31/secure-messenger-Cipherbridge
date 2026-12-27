@@ -2,7 +2,8 @@
     <!-- This block replaces the web sign-in screen. scripts/build_miniapp.py copies it into index.html. -->
     <main class="screen" id="authScreen">
         <div class="tg-auth">
-            <span class="brand-mark tg-mark"><svg class="icon"><use href="#i-lock"/></svg></span>
+            <div class="tg-top"><span class="brand-mark tg-mark"><svg class="icon"><use href="#i-lock"/></svg></span>
+                <span>Telegram only carries sealed text</span></div>
             <h1 id="tgTitle">CipherBridge</h1>
             <p class="lede" id="tgLede">End-to-end encrypted messages inside Telegram. Telegram only carries scrambled text.</p>
 
@@ -20,7 +21,7 @@
                     <div class="field-hint">Telegram never sees it. If you forget it, you'll need new keys.</div>
                 </div>
                 <button class="btn btn-primary btn-block" id="pinSubmit" type="submit">Unlock</button>
-                <button class="btn btn-quiet btn-block" id="forgotPin" type="button" hidden>Forgot your PIN?</button>
+                <button class="link-btn" id="forgotPin" type="button" hidden>Forgot your PIN?</button>
             </form>
 
             <div class="banner banner-danger" id="formError" role="alert" hidden></div>
@@ -31,6 +32,6 @@
                 <a class="btn btn-primary" href="/v2/">Open the web messenger</a>
             </div>
 
-            <p class="auth-foot">Your PIN locks your private keys on this device. It never leaves it.</p>
+            <p class="auth-foot"><svg class="icon"><use href="#i-shield"/></svg><span>Your PIN locks your private keys on this device. It never leaves it.</span></p>
         </div>
     </main>

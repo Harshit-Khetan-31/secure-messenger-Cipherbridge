@@ -264,6 +264,7 @@ async function shareToTelegram(text) {
 // ---------- locking ----------
 function lockAndRestart(message) {
     signedInAs = null;
+    for (const d of document.querySelectorAll("dialog[open]")) d.close();
     chat.stop();
     vault.lock({ save: false });
     setToken(null);
@@ -271,7 +272,7 @@ function lockAndRestart(message) {
     setTimeout(() => location.reload(), 1200);
 }
 
-$("logoutBtn").setAttribute("aria-label", "Lock");
+$("logoutText").replaceChildren("Lock", el("small", { text: "Opens again with your PIN" }));
 $("logoutBtn").addEventListener("click", async () => {
     try { await api("/api/logout", { method: "POST" }); } catch (e) { /* lock locally anyway */ }
     signedInAs = null;

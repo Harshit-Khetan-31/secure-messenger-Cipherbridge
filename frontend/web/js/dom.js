@@ -128,3 +128,12 @@ export function dayLabel(ts) {
     if (d.toDateString() === yest.toDateString()) return "Yesterday";
     return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" });
 }
+
+// Short form for lists: the time today, then "Yesterday", the weekday, or the date.
+export function shortWhen(ts) {
+    const day = dayLabel(ts);
+    if (day === "Today") return timeLabel(ts);
+    if (day === "Yesterday") return day;
+    const d = new Date(ts);
+    return Date.now() - ts < 6 * 86400000 ? d.toLocaleDateString([], { weekday: "long" }) : d.toLocaleDateString([], { day: "numeric", month: "short" });
+}

@@ -26,6 +26,16 @@ def swap(html: str, old: str, new: str) -> str:
     return html.replace(old, new)
 
 
+def drop_line(html: str, marker: str) -> str:
+    """Removes the one line (a whole button) that contains `marker`."""
+    lines = html.split("\n")
+    hits = [i for i, line in enumerate(lines) if marker in line]
+    if len(hits) != 1 or not lines[hits[0]].strip().startswith("<button") or not lines[hits[0]].rstrip().endswith("</button>"):
+        raise SystemExit(f"build_miniapp: expected {marker!r} to be one whole <button> line in frontend/web/index.html")
+    del lines[hits[0]]
+    return "\n".join(lines)
+
+
 def main():
     with open(SRC, encoding="utf-8") as f:
         html = f.read()
@@ -38,14 +48,12 @@ def main():
     html = swap(html, "<title>Secure Messenger</title>", "<title>CipherBridge</title>")
     # The install-as-app lines are for /v2/ only; Telegram opens the Mini App itself.
     html = swap(html, '    <link rel="manifest" href="/v2/manifest.webmanifest">\n'
-                      '    <meta name="theme-color" content="#2550c0">\n'
+                      '    <meta name="theme-color" content="#2b3599">\n'
                       '    <link rel="apple-touch-icon" href="/v2/icons/icon-192.png">\n', "")
     # Same for the recovery-phrase button (step 10b): Mini App accounts have a PIN, not a password to reset.
-    html = swap(html, '                <button class="icon-btn" id="recoveryBtn" aria-label="Recovery phrase for your keys">'
-                      '<svg class="icon"><use href="#i-shield"/></svg></button>\n', "")
+    html = drop_line(html, 'id="recoveryBtn"')
     # Telegram accounts sign in through Telegram and have no password, so no "email for password reset" button (step 10a).
-    html = swap(html, '                <button class="icon-btn" id="emailBtn" aria-label="Email for password reset">'
-                      '<svg class="icon"><use href="#i-mail"/></svg></button>\n', "")
+    html = drop_line(html, 'id="emailBtn"')
     html = swap(html, '<link rel="stylesheet" href="app.css">',
                 '<link rel="stylesheet" href="/v2/app.css">\n    <link rel="stylesheet" href="miniapp.css">')
     # Telegram's official Mini App script is the only external script allowed (see the telegram-miniapp skill).

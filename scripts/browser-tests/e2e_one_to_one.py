@@ -24,7 +24,10 @@ def register(page, user, pw):
 
 def login(page, user, pw, new_keys=False):
     page.goto(BASE)
-    page.fill("#username", user)
+    if page.locator("#knownUser").is_visible():          # this browser remembers the account: only the password is asked
+        expect(page.locator("#knownName")).to_have_text(user)
+    else:
+        page.fill("#username", user)
     page.fill("#password", pw)
     page.click("#authSubmit")
     if new_keys:
@@ -87,7 +90,7 @@ with sync_playwright() as p:
     print("5 reload keeps keys, history and counters")
 
     # sensitive message
-    a.click("#sensitiveBtn")
+    a.click("#moreBtn"); a.click("#sensitiveBtn")
     send(a, "Locker code is 4471")
     card = b.locator(".secret")
     expect(card).to_be_visible(timeout=10000)

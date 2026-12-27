@@ -66,6 +66,7 @@ def answer(page, text):
     page.click("#textOk")
 
 def open_ws(page, name):
+    page.click('[data-filter="workspaces"]')
     page.locator(".ws-name", has_text=name).click()
     expect(page.locator("#panelDialog")).to_be_visible(timeout=10000)
 
@@ -82,7 +83,7 @@ with sync_playwright() as p:
     a, b, c = pg[ADM], pg[BOB], pg[CAT]
     print("1 registered 3 users")
 
-    a.click("#wsNewBtn"); answer(a, "Exam cell")
+    a.click('[data-filter="workspaces"]'); a.click("#wsNewBtn"); answer(a, "Exam cell")
     expect(a.locator("#panelTitle")).to_have_text("Exam cell", timeout=10000)
     panel_button(a, "Invite")
     code = a.locator(".invite-code").inner_text().strip()
@@ -90,6 +91,8 @@ with sync_playwright() as p:
     print("2 workspace created, invite code", len(code), "chars")
 
     assert "." in code
+    for page in (b, c):
+        page.click('[data-filter="workspaces"]')
     b.click("#wsJoinBtn"); answer(b, code.rsplit(".", 1)[0])          # without the admin-key tag
     expect(b.locator(".toast", has_text="incomplete")).to_be_visible(timeout=5000)
     print("2b invite code without the admin-key tag refused")
@@ -214,8 +217,9 @@ with sync_playwright() as p:
     b.fill("#search", ADM); b.locator("#searchResults button", has_text=ADM).first.click()
     expect(b.locator("#peerName")).to_have_text(ADM)
     expect(b.locator("#peerSub")).to_have_text("End-to-end encrypted")
-    expect(b.locator("#sealBtn")).to_be_visible()
+    b.click("#moreBtn"); expect(b.locator("#sealBtn")).to_be_visible(); b.click("#moreBtn")
     b.fill("#text", "Direct hello"); b.click("#sendBtn")
+    a.click('[data-filter="all"]')
     a.locator(".chat-item", has_text=BOB).click(timeout=10000)
     expect(a.locator(".msg.in .bubble", has_text="irect hello")).to_be_visible(timeout=10000)
     print("10 1:1 chat still works next to channels")

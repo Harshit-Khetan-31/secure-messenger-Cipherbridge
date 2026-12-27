@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <!-- Secure Messenger app icon: the lock from the favicon, with room around it so it also works as a "maskable" icon. -->
-  <rect width="512" height="512" fill="#2550c0"/>
+  <rect width="512" height="512" fill="#2b3599"/>
   <rect x="166" y="236" width="180" height="140" rx="26" fill="none" stroke="#ffffff" stroke-width="30"/>
   <path d="M206 236v-40a50 50 0 0 1 100 0v40" fill="none" stroke="#ffffff" stroke-width="30" stroke-linecap="round"/>
 </svg>

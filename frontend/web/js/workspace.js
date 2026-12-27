@@ -18,10 +18,11 @@
 // Limits: the workspace key isn't changed when someone is removed (they keep the names they already saw);
 // a server can still freeze or withhold member lists and messages, and sees who is in which channel.
 
-import { $, el, icon, toast, timeLabel, dayLabel, confirmDialog } from "./dom.js";
+import { $, el, icon, toast, confirmDialog } from "./dom.js";
 import { api, readError } from "./api.js";
 import * as vault from "./vault.js";
 import * as chat from "./chat.js";
+import * as look from "./look.js";
 
 const POLL_MS = 2500;
 const REFRESH_MS = 15000;
@@ -42,6 +43,7 @@ const enc = (x) => encodeURIComponent(String(x));   // every id that goes into a
 let me = null;
 let myKeys = null;
 let spaces = {};        // ws id -> { id, admin, role, nameEnc, name, key, roster, status, note, pending: [], channels: { ch id -> channel } }
+let fresh = null;       // { id, n }: how many messages were new when this channel was opened
 let openCh = null;      // id of the channel shown in the conversation pane, or null
 let pollTimer = null;
 let refreshTimer = null;
@@ -71,11 +73,12 @@ export function stop() {
     spaces = {};
     openCh = null;
     me = myKeys = null;
-    const list = $("wsList");
-    if (list) list.replaceChildren();
+    fresh = null;
+    $("wsList").replaceChildren();
 }
 
 export function isOpen() { return openCh !== null; }
+export function openKey() { return openCh === null ? null : convoId(openCh); }   // key of the open channel (drafts)
 
 function d() { return vault.data(); }
 function allChannels() { return Object.values(spaces).flatMap((w) => Object.values(w.channels)); }
@@ -415,31 +418,51 @@ function pickMembers(w, title, checked) {
 // ======================================================================
 // Sidebar
 // ======================================================================
-function renderList() {
+// Chats and channels share one list, drawn by chat.js. It asks for the channel rows and the workspace names.
+function renderList() { if (me) chat.renderChatList(); }
+
+function lastLine(ch) {
+    if (ch.status !== "ok") return ["alert", ch.note, "danger"];
+    const items = d().history[convoId(ch.id)] || [];
+    const item = items[items.length - 1];
+    if (!item) return [null, "No messages yet", ""];
+    if (item.kind === "notice") return [item.tone === "neutral" ? "info" : "alert", item.text, item.tone === "neutral" ? "" : "danger"];
+    const who = item.dir === "out" ? "You: " : item.from + ": ";
+    return item.file ? ["clip", who + item.file.name, ""] : [null, who + item.text, ""];
+}
+
+function channelRow(ch) {
+    const items = d().history[convoId(ch.id)] || [];
+    return chat.listRow({ key: convoId(ch.id), cls: "ch-item", name: ch.name || "channel", group: true, last: lastLine(ch),
+        when: items.length ? items[items.length - 1].ts : 0, current: ch.id === openCh, onOpen: () => openChannel(ch.id) });
+}
+
+export function channelRows() {
+    return allChannels().map((ch) => {
+        const items = d().history[convoId(ch.id)] || [];
+        return { key: convoId(ch.id), title: ch.name || "channel", ts: items.length ? items[items.length - 1].ts : 0,
+            open: () => openChannel(ch.id), draw: () => channelRow(ch) };
+    });
+}
+
+// "Workspaces" shows every workspace with its channels. The other views show only workspaces that need a look:
+// someone waiting for approval, or a member list that didn't check out.
+export function paintGroups(filter) {
     const list = $("wsList");
-    if (!list || !me) return;
-    const ids = Object.keys(spaces);
-    if (!ids.length) {
-        list.replaceChildren(el("p", { class: "list-empty", text: "No workspaces yet. Create one, or join with an invite code." }));
-        return;
+    if (!me) return list.replaceChildren();
+    const all = filter === "workspaces";
+    const shown = Object.values(spaces).filter((w) => all || (filter === "all" && (w.status !== "ok" || w.pending.length)));
+    if (all && !shown.length) {
+        return list.replaceChildren(el("p", { class: "list-empty", text: "A workspace is a private place for a class or team, with its own channels. Create one, or join with an invite code." }));
     }
-    list.replaceChildren(...ids.map((id) => {
-        const w = spaces[id];
-        const head = el("button", { class: "ws-name", onclick: async () => { await refresh(); openWorkspace(id); } },
-            icon("users", "icon-sm"),
+    list.replaceChildren(...shown.map((w) => {
+        const head = el("button", { class: "ws-name", onclick: async () => { await refresh(); openWorkspace(w.id); } },
+            icon("users"),
             el("span", { class: "grow", text: w.name || "Workspace" }),
             w.pending.length ? el("span", { class: "wait", text: w.pending.length + " waiting" }) : null,
-            w.role === "admin" ? el("span", { class: "tag", text: "admin" }) : null);
-        const rows = [head];
-        if (w.status !== "ok") rows.push(el("p", { class: "ws-note" + (w.status === "bad" ? " danger" : ""), text: w.note }));
-        for (const ch of Object.values(w.channels)) {
-            const unread = d().unread[convoId(ch.id)];
-            rows.push(el("button", { class: "ch-item", "aria-current": String(ch.id === openCh), onclick: () => openChannel(ch.id) },
-                icon(ch.status === "ok" ? "hash" : "alert", "icon-sm"),
-                el("span", { class: "name", text: ch.name || "channel" }),
-                unread ? el("span", { class: "unread", "aria-label": "Unread" }) : el("span")));
-        }
-        return el("div", { class: "ws-group" }, ...rows);
+            el("span", { class: "tag", text: w.role === "admin" ? "Manage" : "Members" }));
+        const note = w.status === "ok" ? null : el("p", { class: "ws-note" + (w.status === "bad" ? " danger" : ""), text: w.note });
+        return el("div", { class: "ws-group" }, head, note, ...(all ? Object.values(w.channels).map(channelRow) : []));
     }));
 }
 
@@ -503,6 +526,7 @@ export function openChannel(id) {
     if (!ch) return;
     chat.leaveForChannel();
     openCh = id;
+    fresh = { id, n: chat.unreadCount(convoId(id)) };
     delete d().unread[convoId(id)];
     vault.save();
     $("convoEmpty").hidden = true;
@@ -512,11 +536,13 @@ export function openChannel(id) {
     $("attachBtn").hidden = false;       // encrypted files are a channel feature
     $("options").hidden = true;
     $("dlp").hidden = true;
+    look.paintWallpaper($("convo"), ch.name || "channel", null);     // the four signs belong to 1:1 chats only
     paintHeader();
     renderThread();
+    chat.loadDraft(convoId(id));
     renderList();
     $("appScreen").classList.add("chat-open");
-    $("text").focus({ preventScroll: true });
+    chat.focusText();
 }
 
 function paintHeader() {
@@ -524,9 +550,9 @@ function paintHeader() {
     if (!ch) return;
     const w = spaces[ch.ws];
     $("peerName").textContent = "#" + (ch.name || "channel");
-    $("peerAvatar").textContent = "#";
+    look.paintAvatar($("peerAvatar"), ch.name || "channel", true);
     const n = ch.roster ? ch.roster.members.length : 0;
-    $("peerSub").textContent = (w.name || "Workspace") + " · " + n + " member" + (n === 1 ? "" : "s") + " · end-to-end encrypted";
+    $("peerSub").textContent = n + " member" + (n === 1 ? "" : "s") + " in " + (w.name || "this workspace");
     const chip = $("trustChip");
     const ok = ch.status === "ok";
     chip.className = ok ? "chip chip-ok" : "chip chip-danger";
@@ -553,56 +579,50 @@ export function chipClick() {
 }
 
 function renderThread() {
+    const ch = findChannel(openCh);
     const items = d().history[convoId(openCh)] || [];
-    const nodes = [];
+    const nodes = [el("button", { type: "button", class: "intro", onclick: chipClick }, icon("lock", "icon-sm"),
+        el("span", { text: "Only the members of #" + (ch.name || "channel") + " can read it. Each message is encrypted separately for every member." }))];
+    const firstNew = fresh && fresh.id === openCh && fresh.n && items.length && items[items.length - 1].dir !== "out" ? Math.max(0, items.length - fresh.n) : -1;
     let lastDay = null;
     let lastFrom = null;
-    for (const item of items) {
-        const day = dayLabel(item.ts);
-        if (day !== lastDay) { nodes.push(el("div", { class: "day", text: day })); lastDay = day; lastFrom = null; }
+    items.forEach((item, k) => {
+        const day = look.dayNode(item.ts);
+        if (day.textContent !== lastDay) { nodes.push(day); lastDay = day.textContent; lastFrom = null; }
+        if (k === firstNew) { nodes.push(look.newLine(items.length - firstNew)); lastFrom = null; }
         nodes.push(renderItem(item, lastFrom));
         lastFrom = item.kind === "notice" ? null : (item.dir === "in" ? item.from : me);
-    }
-    if (!nodes.length) {
-        nodes.push(el("div", { class: "thread-empty" },
-            el("p", { text: "No messages in this channel yet." }),
-            el("p", { text: "Each message you send is encrypted separately for every member." })));
+    });
+    if (!items.length) {
+        nodes.push(el("div", { class: "thread-empty" }, look.avatar(ch.name || "channel", true), el("strong", { text: "#" + (ch.name || "channel") }),
+            el("p", { text: "No messages yet. Write the first one." })));
     }
     $("thread").replaceChildren(...nodes);
-    $("thread").scrollTop = $("thread").scrollHeight;
+    chat.scrollDown();
 }
 
 function renderItem(item, lastFrom) {
-    if (item.kind === "notice") {
-        return el("div", { class: "notice" + (item.tone === "neutral" ? " neutral" : ""), role: item.tone === "neutral" ? null : "alert" },
-            icon(item.tone === "neutral" ? "info" : "alert", "icon-sm"), el("span", { text: item.text }));
-    }
+    if (item.kind === "notice") return look.noticeNode(item);
     const label = item.dir === "out" ? "Encrypted for " + item.n + " member" + (item.n === 1 ? "" : "s") : "Encrypted, signed by " + item.from;
-    const bubble = item.file
-        ? el("div", { class: "bubble file-bubble" }, icon("clip"),
+    const body = item.file
+        ? el("div", { class: "file-row" }, icon("clip"),
             el("div", { class: "file-info" }, el("strong", { text: item.file.name }),
-                el("span", { text: item.gone ? "Deleted from the server" : sizeLabel(item.file.size) })),
-            item.gone ? null : el("button", { class: "btn btn-quiet", onclick: () => openFile(item) }, el("span", { text: "Open" })),
+                el("span", { text: item.gone ? "Deleted from the server" : sizeLabel(item.file.size) + ", stamped with your name when opened" })),
+            item.gone ? null : el("button", { class: "btn", onclick: () => openFile(item) }, el("span", { text: "Open" })),
             item.del && !item.gone ? el("button", { class: "btn btn-quiet", onclick: () => deleteFile(item) }, el("span", { text: "Delete" })) : null)
-        : el("div", { class: "bubble", text: item.text });
-    return el("div", { class: "msg " + item.dir },
-        item.dir === "in" && item.from !== lastFrom ? el("div", { class: "from", text: item.from }) : null,
-        bubble,
-        el("div", { class: "meta" }, el("span", { text: timeLabel(item.ts) }), icon("lock", "icon-sm lock"), el("span", { text: label })));
+        : item.text;
+    return look.messageNode({ item, body, cls: item.file ? "file-bubble" : "", from: item.dir === "in" && item.from !== lastFrom ? item.from : null,
+        // Copying a received message keeps its invisible leak mark, so "Check a leaked text" still works.
+        copy: item.file ? null : () => chat.copyText(item.text), seal: { text: label } });
 }
 
 function addToChannel(chId, item) {
     vault.addHistory(convoId(chId), item);
-    if (chId === openCh) {
-        $("thread").querySelector(".thread-empty")?.remove();
-        const items = d().history[convoId(chId)];
-        const prev = items.length > 1 ? items[items.length - 2] : null;
-        const lastFrom = !prev || prev.kind === "notice" ? null : (prev.dir === "in" ? prev.from : me);
-        $("thread").append(renderItem(item, lastFrom));
-        $("thread").scrollTop = $("thread").scrollHeight;
-    } else {
-        d().unread[convoId(chId)] = true;
-    }
+    if (chId !== openCh) return chat.addUnread(convoId(chId));
+    const items = d().history[convoId(chId)];
+    const prev = items.length > 1 ? items[items.length - 2] : null;
+    const lastFrom = !prev || prev.kind === "notice" ? null : (prev.dir === "in" ? prev.from : me);
+    chat.place(renderItem(item, lastFrom), item.ts, item.dir === "out");
 }
 
 // ---------- sending: one envelope per member ----------
@@ -670,11 +690,11 @@ export async function send() {
         // Every member's copy carries an invisible mark only workspace members can trace (see Crypto.addWatermark).
         const r = await fanOut(ch.id, (u) => ({ t: "text", text: Crypto.addWatermark(value, Crypto.watermarkTag(spaces[ch.ws].key, ch.id, u)) }));
         if (!r) return;
-        box.value = "";
-        box.style.height = "auto";
+        if (openCh === ch.id) { chat.clearText(); fresh = null; $("thread").querySelector(".new-line")?.remove(); }
         addToChannel(ch.id, { dir: "out", text: value, ts: r.ts, n: r.n });
         reportSkipped(ch.id, r.skipped);
         vault.save();
+        renderList();
     } finally {
         $("sendBtn").disabled = false;
     }
@@ -1061,7 +1081,7 @@ function promptText({ title, text, placeholder, ok, maxLength }) {
 // Wiring (once)
 // ======================================================================
 export function wire() {
-    $("attachBtn").addEventListener("click", () => $("fileInput").click());
+    $("attachBtn").addEventListener("click", () => { $("moreMenu").hidden = true; $("moreBtn").setAttribute("aria-expanded", "false"); $("fileInput").click(); });
     $("fileInput").addEventListener("change", () => sendFile($("fileInput").files[0]).catch((e) => toast(e.message, "danger")));
     $("wsNewBtn").addEventListener("click", () => createWorkspace().catch((e) => toast(e.message, "danger")));
     $("wsJoinBtn").addEventListener("click", () => joinWorkspace().catch((e) => toast(e.message, "danger")));

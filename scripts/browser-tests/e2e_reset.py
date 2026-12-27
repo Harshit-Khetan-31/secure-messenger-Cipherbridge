@@ -53,12 +53,12 @@ with sync_playwright() as p:
     print("1 signed up with an email")
 
     # 2. The envelope button shows "waiting for confirmation"; open the confirm link (token removed from the address).
-    page.click("#emailBtn")
+    page.click("#youBtn"); page.click("#emailBtn")
     expect(page.locator("#emailState")).to_contain_text("Waiting for confirmation")
     page.click("#emailCancel")
 
     # 2b. Changing the email needs the password (a stolen session alone can't move the account).
-    page.click("#emailBtn")
+    page.click("#youBtn"); page.click("#emailBtn")
     page.fill("#emailInput", f"thief{uid}@example.test")
     page.fill("#emailPassword", "not-the-password")
     page.click("#emailSave")
@@ -97,7 +97,7 @@ with sync_playwright() as p:
     print("4 signed in with the new password (new keys on this browser)")
 
     # 5. The same reset link a second time is refused.
-    page.click("#logoutBtn")
+    page.click("#youBtn"); page.click("#logoutBtn")
     page.goto(link("reset"))
     page.fill("#resetPassword", "someone-else-pw-3")
     page.click("#resetSubmit")
