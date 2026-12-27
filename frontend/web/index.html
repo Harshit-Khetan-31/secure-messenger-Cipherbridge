@@ -47,6 +47,7 @@
         <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
         <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
         <symbol id="i-plane" viewBox="0 0 24 24"><path d="M21 4L3 11l6 3 3 6zM21 4L9 14"/></symbol>
+        <symbol id="i-reply" viewBox="0 0 24 24"><path d="M10 5L4 11l6 6M4 11h9a7 7 0 0 1 7 7v1"/></symbol>
         <symbol id="i-dot" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM12 10.500v.01"/></symbol>
         <symbol id="i-go" viewBox="0 0 24 24"><path d="M4.500 12h15M13 5.500l6.500 6.500-6.500 6.500"/></symbol>
     </svg>
@@ -75,11 +76,11 @@
                         <div><p class="cap">Bob reads</p><span class="demo-bob wait" id="demoBob">Waiting for your message</span></div></li>
                 </ol>
                 <div class="proofs">
-                    <div><strong>19 of 19</strong>attacks blocked in our last test run</div>
+                    <div><strong>20 of 20</strong>attacks blocked in our last test run</div>
                     <div><strong>0 phone numbers</strong>a username is enough</div>
                     <div><strong>Works in Telegram</strong>send sealed texts there too</div>
                 </div>
-                <p class="fine">The server still sees who you talk to and when, but never the words.</p>
+                <p class="fine">The server still sees who you talk to and when, but never the words. <a href="/v2/lab/">Try to break it yourself</a></p>
             </section>
 
             <section class="door"><div class="auth-form">
@@ -213,6 +214,7 @@
                 </div>
                 <footer class="composer" id="composer">
                     <div class="dlp" id="dlp" hidden><svg class="icon icon-sm"><use href="#i-alert"/></svg><span id="dlpText"></span></div>
+                    <div class="reply-bar" id="replyBar" hidden><svg class="icon icon-sm"><use href="#i-reply"/></svg><div><strong id="replyName"></strong><span id="replyText"></span></div><button type="button" class="icon-btn" id="replyOff" aria-label="Don't reply"><svg class="icon icon-sm"><use href="#i-x"/></svg></button></div>
                     <div class="options" id="options" hidden>
                         <strong><svg class="icon icon-sm"><use href="#i-clock"/></svg>Sensitive, disappears after</strong>
                         <span class="chips" id="ttlChips">
@@ -459,6 +461,7 @@
     <script src="/shared/vendor/libsodium.js"></script>
     <script src="/shared/wordlist.js"></script>
     <script src="/shared/crypto.js"></script>
+    <script src="/shared/message.js"></script>
     <script src="/shared/dlp.js"></script>
     <script type="module" src="m/app.js"></script>
 </body>

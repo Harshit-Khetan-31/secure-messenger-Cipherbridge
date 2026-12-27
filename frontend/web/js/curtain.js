@@ -22,7 +22,8 @@ function describe(item) {
     const h = env.header;
     const bytes = Math.floor(env.ciphertext.replace(/=+$/, "").length * 3 / 4);
     return { env, who: h.sender + " to " + h.recipient, when: timeLabel(h.timestamp), size: bytes + " bytes",
-        note: h.group && item.dir === "out" ? "This is one member's copy. Every member gets their own, locked with a different key." : "" };
+        note: h.group && item.dir === "out" ? "This is one member's copy. Every member gets their own, locked with a different key."
+            : h.is_sensitive ? "Our server can also see that this one is marked sensitive and has a timer." : "" };
 }
 
 // ---------- building the server's copy ----------
@@ -41,7 +42,9 @@ function veil() {
             gap.style.margin = m.marginTop + " 0 " + m.marginBottom;
             return gap;
         }
-        return el("div", { class: "msg " + n.sealedItem.dir + (n.querySelector(".from") ? " named" : "") }, envelope(n.sealedItem, r));
+        const copy = el("div", { class: "msg " + n.sealedItem.dir + (n.querySelector(".from") ? " named" : "") }, envelope(n.sealedItem, r));
+        copy.style.height = n.getBoundingClientRect().height + "px";      // reactions make a message a little taller
+        return copy;
     });
     back.replaceChildren(...nodes);
     back.scrollTop = thread.scrollTop;

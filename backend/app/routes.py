@@ -39,6 +39,9 @@ class AccountRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     email: Optional[str] = Field(default=None, max_length=254, pattern=EMAIL_PATTERN)
 
+# Built-in names of JavaScript objects: an account called "constructor" could confuse the apps of everyone it writes to.
+RESERVED_NAMES = {"constructor", "__proto__"}
+
 class EmailRequest(BaseModel):
     email: str = Field(..., max_length=254, pattern=EMAIL_PATTERN)
 
@@ -83,6 +86,8 @@ def register(req: AccountRequest, request: Request, background: BackgroundTasks)
         auth.register_limiter.hit(auth.client_ip(request))
     if req.username.startswith(TELEGRAM_PREFIX):
         raise HTTPException(status_code=400, detail="Names starting with tg_ are reserved for Telegram accounts")
+    if req.username in RESERVED_NAMES:
+        raise HTTPException(status_code=400, detail="That username is reserved. Pick another one")
     if not database.create_account(req.username, auth.hash_password(req.password)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is taken")
     if auth.PUBLIC_MODE:
@@ -247,7 +252,7 @@ def send_message(req: MessageSendRequest, user: str = Depends(require_user)):
         sender=user,
         recipient=req.recipient,
         payload=req.payload,
-        is_sensitive=False,  # audit fix: the flag lives only inside the encrypted, signed header; the old field is ignored
+        is_sensitive=False,  # audit fix: the flag lives only in the signed header of the envelope (signed, but the server can read it); the old field is ignored
         expires_at=expires_at,
         rough_time=True,  # step 11.4: v2 stores only the hour
     )

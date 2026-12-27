@@ -24,6 +24,7 @@ import * as vault from "./vault.js";
 import * as chat from "./chat.js";
 import * as look from "./look.js";
 import * as curtain from "./curtain.js";
+import * as reply from "./reply.js";
 
 const POLL_MS = 2500;
 const REFRESH_MS = 15000;
@@ -605,6 +606,11 @@ function renderThread() {
     chat.scrollDown();
 }
 
+// Who wrote a message and its first words, for quotes. The invisible leak mark is left out.
+function describe(item) {
+    return [item.dir === "out" ? "You" : item.from, item.file ? item.file.name : Crypto.stripWatermark(item.text).slice(0, 140)];
+}
+
 function renderItem(item, lastFrom) {
     if (item.kind === "notice") return look.noticeNode(item);
     const label = item.dir === "out" ? "Encrypted for " + item.n + " member" + (item.n === 1 ? "" : "s") : "Encrypted, signed by " + item.from;
@@ -615,9 +621,39 @@ function renderItem(item, lastFrom) {
             item.gone ? null : el("button", { class: "btn", onclick: () => openFile(item) }, el("span", { text: "Open" })),
             item.del && !item.gone ? el("button", { class: "btn btn-quiet", onclick: () => deleteFile(item) }, el("span", { text: "Delete" })) : null)
         : item.text;
-    return look.messageNode({ item, body, cls: item.file ? "file-bubble" : "", from: item.dir === "in" && item.from !== lastFrom ? item.from : null,
+    const chId = openCh;
+    const copy = item.file ? null : () => chat.copyText(item.text);
+    const onReply = () => reply.startReply(item, ...describe(item));
+    const onReact = (e) => react(chId, item, e);
+    const extras = item.mid ? { likes: reply.chips(item, me, onReact), onReply,
+        onMenu: (anchor) => reply.openPicker(anchor, { mine: (item.likes || {})[me], onReact, onReply, onCopy: copy }) } : {};
+    return look.messageNode({ item, body, ...extras, quote: reply.quote(d().history[convoId(chId)] || [], item, describe, chat.jumpTo), cls: item.file ? "file-bubble" : "", from: item.dir === "in" && item.from !== lastFrom ? item.from : null,
         // Copying a received message keeps its invisible leak mark, so "Check a leaked text" still works.
-        copy: item.file ? null : () => chat.copyText(item.text), seal: { text: label } });
+        copy, seal: { text: label } });
+}
+
+// Draws one message again (its reactions changed).
+function redraw(chId, item) {
+    const node = chId === openCh ? [...$("thread").children].find((n) => n.sealedItem === item) : null;
+    if (node) node.replaceWith(renderItem(item, node.querySelector(".from") ? null : item.from));
+}
+
+// A reaction goes to every member as an ordinary encrypted channel message. The same emoji again takes it back.
+let reacting = false;
+async function react(chId, item, e) {
+    if (reacting) return;
+    reacting = true;
+    try {
+        const body = Message.react(item, (item.likes || {})[me] === e ? "" : e);
+        const r = await fanOut(chId, () => body);
+        if (!r) return;
+        Message.applyReaction(d().history[convoId(chId)] || [], body, me);
+        vault.save();
+        redraw(chId, item);
+        reportSkipped(chId, r.skipped);
+    } catch (err) {
+        toast("Reaction not sent. Can't reach the server.", "danger");
+    } finally { reacting = false; }
 }
 
 function addToChannel(chId, item) {
@@ -636,7 +672,9 @@ function addToChannel(chId, item) {
 // Encrypts bodyFor(member) separately for each member of the signed list and posts them together.
 // Returns { n, skipped } or null (after telling the user why). If the server says the member list changed
 // (400: someone was removed), it reloads the list and tries once more.
-async function fanOut(chId, bodyFor, retried) {
+function fanOut(chId, bodyFor) { return chat.inOrder(() => fanOutNow(chId, bodyFor)); }
+
+async function fanOutNow(chId, bodyFor, retried) {
     const ch = findChannel(chId);
     if (!ch) { toast("You are no longer in that channel.", "danger"); return null; }
     if (ch.status !== "ok" || !ch.roster) { toast("Not sent: " + (ch.note || "the member list isn't ready."), "danger"); return null; }
@@ -670,7 +708,7 @@ async function fanOut(chId, bodyFor, retried) {
         const resp = await api(`/api/channels/${enc(ch.id)}/messages`, { method: "POST", body: JSON.stringify({ items }) });
         if (resp.status === 400 && !retried) {
             await refresh();
-            return fanOut(chId, bodyFor, true);
+            return fanOutNow(chId, bodyFor, true);
         }
         if (!resp.ok) { toast("Not sent. " + await readError(resp), "danger"); return null; }
     }
@@ -696,10 +734,14 @@ export async function send() {
     $("sendBtn").disabled = true;
     try {
         // Every member's copy carries an invisible mark only workspace members can trace (see Crypto.addWatermark).
-        const r = await fanOut(ch.id, (u) => ({ t: "text", text: Crypto.addWatermark(value, Crypto.watermarkTag(spaces[ch.ws].key, ch.id, u)) }));
-        if (!r) return;
-        if (openCh === ch.id) { chat.clearText(); fresh = null; $("thread").querySelector(".new-line")?.remove(); }
-        addToChannel(ch.id, { dir: "out", text: value, ts: r.ts, n: r.n, wire: r.wire });
+        const mid = Message.newId();
+        const target = reply.getTarget();
+        chat.clearText();                    // at once, so a second Enter can't send it twice
+        reply.clearReply();
+        const r = await fanOut(ch.id, (u) => Message.text(mid, Crypto.addWatermark(value, Crypto.watermarkTag(spaces[ch.ws].key, ch.id, u)), target)).catch(() => { toast("Not sent. Can't reach the server.", "danger"); return null; });
+        if (!r) return chat.putBack(convoId(ch.id), value, target);
+        if (openCh === ch.id) { fresh = null; $("thread").querySelector(".new-line")?.remove(); }
+        addToChannel(ch.id, { dir: "out", text: value, mid, re: target ? target.mid : undefined, rh: target ? target.print : undefined, ts: r.ts, n: r.n, wire: r.wire });
         reportSkipped(ch.id, r.skipped);
         vault.save();
         renderList();
@@ -739,10 +781,11 @@ async function sendFile(file) {
         if (!up.ok) return toast("Not sent. " + await readError(up), "danger");
         const { id, delete_token: del } = await up.json();
         const meta = { id, name: cleanName(file.name), size: file.size, mime: String(file.type || "").slice(0, 100), key: sealed.keyB64, hash: sealed.hashB64 };
-        const r = await fanOut(ch.id, () => ({ t: "file", ...meta }));
+        const mid = Message.newId();
+        const r = await fanOut(ch.id, () => ({ t: "file", mid, ...meta }));
         if (!r) return;
         // The delete token stays in this device's vault only; the members' envelopes carry just `meta`.
-        addToChannel(ch.id, { dir: "out", file: meta, del: typeof del === "string" ? del : null, ts: r.ts, n: r.n, wire: r.wire });
+        addToChannel(ch.id, { dir: "out", file: meta, mid, del: typeof del === "string" ? del : null, ts: r.ts, n: r.n, wire: r.wire });
         reportSkipped(ch.id, r.skipped);
         vault.save();
     } finally {
@@ -952,7 +995,7 @@ async function poll() {
         for (const m of messages) {
             const id = "c" + m.id + "@" + m.created_at;
             if (vault.isProcessed(id)) continue;
-            if (await handleIncoming(m, id)) changed = true;
+            try { if (await handleIncoming(m, id)) changed = true; } catch (e) { console.warn("A channel message could not be handled and was skipped."); }
         }
         if (changed) renderList();
     } catch (e) {
@@ -999,7 +1042,8 @@ async function handleIncoming(m, id) {
         return drop(m, id, ch.id, "Dropped a message from " + sender + ": their key doesn't match the signed member list.");
     }
     const seen = d().gseen[sender] || 0;
-    if (!Number.isInteger(header.counter) || header.counter <= seen) {
+    if (!Message.validNumber(header.counter)) return drop(m, id, ch.id, "Dropped a message from " + sender + " with a message number that isn't valid.");
+    if (!Message.isNew(header.counter, seen)) {
         return drop(m, id, ch.id, "Blocked a replayed message from " + sender + " (message number " + header.counter + " was already used).");
     }
     const key = Crypto.deriveGroupMessageKey(p.shared, header.counter);
@@ -1014,18 +1058,26 @@ async function handleIncoming(m, id) {
     }
     d().gseen[sender] = header.counter;
     const ts = Number.isFinite(header.timestamp) ? header.timestamp : Date.now();
-    if (body && body.t === "text" && typeof body.text === "string") {
+    const items = d().history[convoId(ch.id)] || [];
+    if (body && body.mid !== undefined && Message.find(items, body.mid)) {
+        return drop(m, id, ch.id, "Dropped a message from " + sender + ": it reused the id of an earlier message.");
+    }
+    if (body && body.t === "react" && Message.check(body)) {
+        const item = Message.applyReaction(items, body, sender);      // the name comes from the checked signature
+        if (item) redraw(ch.id, item);
+    } else if (body && body.t === "text" && Message.check(body, true)) {
         const marks = Crypto.readWatermarks(body.text);
         const mine = Crypto.watermarkTag(spaces[ch.ws].key, ch.id, me);
         if (marks.length !== 1 || marks[0] !== mine) {
             // A missing, extra or wrong leak mark would let someone frame another member. Refuse it.
             return drop(m, id, ch.id, "Dropped a message from " + sender + ": its leak mark wasn't the one made for you.");
         }
-        addToChannel(ch.id, { dir: "in", from: sender, text: body.text, ts, wire: m.payload });
+        addToChannel(ch.id, { dir: "in", from: sender, text: body.text, mid: body.mid, re: body.re, rh: body.rh, ts, wire: m.payload });
     } else if (body && body.t === "file" && ID_RE.test(String(body.id)) && typeof body.name === "string" && Number.isInteger(body.size) && body.size > 0 && body.size <= MAX_FILE
-        && typeof body.key === "string" && typeof body.hash === "string" && typeof body.mime === "string") {
+        && typeof body.key === "string" && typeof body.hash === "string" && typeof body.mime === "string"
+        && (body.mid === undefined || (typeof body.mid === "string" && Message.ID.test(body.mid)))) {
         const file = { id: body.id, name: cleanName(body.name), size: body.size, mime: body.mime.slice(0, 100), key: body.key, hash: body.hash };
-        addToChannel(ch.id, { dir: "in", from: sender, file, ts, wire: m.payload });
+        addToChannel(ch.id, { dir: "in", from: sender, file, mid: body.mid, ts, wire: m.payload });
     } else {
         return drop(m, id, ch.id, "Dropped a message in a format this app doesn't know.");
     }

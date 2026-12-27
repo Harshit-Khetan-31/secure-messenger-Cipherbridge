@@ -94,19 +94,34 @@ export function paintWallpaper(node, name, fingerprint) {
 
 // ---------- messages ----------
 // seal: { icon, text } says how the message was protected; onSeal opens the details. copy: the text to copy, or null.
-export function messageNode({ item, from, body, cls, seal, onSeal, copy }) {
+// quote / likes: ready nodes from reply.js. onMenu(anchor): opens the reaction picker; onReply: starts a reply.
+export function messageNode({ item, from, body, cls, seal, onSeal, copy, quote, likes, onMenu, onReply }) {
     const what = seal ? [icon(seal.icon || "seal", "icon-sm"), el("span", { class: "sr-only", text: seal.text })] : [];
     const mark = !seal ? null : onSeal
         ? el("button", { type: "button", class: "seal", title: seal.text, onclick: onSeal }, ...what)
         : el("span", { class: "seal", title: seal.text }, ...what);
     const node = el("div", { class: "msg " + item.dir },
         el("div", { class: "bubble" + (cls ? " " + cls : "") },
-            from ? personLine(from) : null,
+            from ? personLine(from) : null, quote,
             typeof body === "string" ? el("span", { class: "words", text: body }) : body,
             el("div", { class: "meta" }, el("span", { text: timeLabel(item.ts) }), mark)),
-        copy ? el("div", { class: "acts" }, el("button", { type: "button", "aria-label": "Copy", title: "Copy", onclick: copy }, icon("copy", "icon-sm"))) : null);
+        likes,
+        copy || onMenu ? el("div", { class: "acts" + (onMenu ? " three" : "") },
+            onMenu ? act("smile", "React", (e) => onMenu(e.currentTarget)) : null,
+            onReply ? act("reply", "Reply", onReply) : null,
+            copy ? act("copy", "Copy", copy) : null) : null);
+    // Phones have no hover: a tap on the message opens the same choices.
+    if (onMenu) node.querySelector(".bubble").addEventListener("click", (e) => {
+        if (!window.matchMedia("(max-width: 760px), (hover: none)").matches || e.target.closest("button, a") || String(window.getSelection())) return;
+        e.stopPropagation();
+        onMenu(node.querySelector(".bubble"));
+    });
     node.sealedItem = item;      // the server view reads the stored envelope from here
     return node;
+}
+
+function act(ic, label, onclick) {
+    return el("button", { type: "button", "aria-label": label, title: label, onclick }, icon(ic, "icon-sm"));
 }
 
 function personLine(name) {

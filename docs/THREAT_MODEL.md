@@ -90,9 +90,10 @@ In the STRIDE table, "limit 4" and "limit 10" refer to section 5 below.
    sends to whom, the rough send time, and big size differences (a 3 KB essay is still bigger than "ok").
    Messages with a timer are an exception: their server-side delete time (`expires_at`) is kept exact, so the server
    deletes them on time, and send time = delete time minus the timer. We chose on-time deletion over hiding the time.
-   The same delete time also shows WHICH 1:1 messages have a timer (in the app only sensitive ones do). Since the audit
-   fix the server no longer stores a readable "sensitive" flag (it is only inside the encrypted header), but a stolen
-   database still tells timed messages from normal ones.
+   The same delete time also shows WHICH 1:1 messages have a timer (in the app only sensitive ones do). The
+   server's own "sensitive" column stays empty, but the envelope's header is signed, not encrypted, and it carries the
+   sensitive, timer and view-once settings. So a stolen database still tells timed messages from normal ones.
+   Replies and reactions (step 12.5) don't show there: they look like any other encrypted message.
 5. **Transport.** On a laptop the server runs on plain `http://localhost`. Through the cloudflared tunnel the phone talks
    HTTPS to Cloudflare, which forwards to the laptop. Cloudflare could see the (already encrypted) traffic and the
    session tokens. A public deployment needs HTTPS end to end.

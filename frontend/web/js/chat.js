@@ -7,6 +7,7 @@ import { api, readError } from "./api.js";
 import * as vault from "./vault.js";
 import * as Sm2 from "./sm2.js";
 import * as look from "./look.js";      // colours, four signs, bubbles (drawing only)
+import * as reply from "./reply.js";    // replies and reactions on screen
 import * as curtain from "./curtain.js"; // drag to see the server's side of a chat
 import * as ws from "./workspace.js";   // step 11: channels (shares this screen)
 
@@ -70,6 +71,8 @@ export function stop() {
     fresh = null;
     $("text").value = "";
     clearSearch();
+    reply.clearReply();
+    closePopups();
     $("thread").replaceChildren();
     $("chatList").replaceChildren();
 }
@@ -111,7 +114,7 @@ export async function loadPeer(name, fresh) {
     if (!known) {
         contacts[name] = { identity: bundle.identity_pubkey, verified: false, since: Date.now() };
         vault.save();
-    } else if (known.identity !== bundle.identity_pubkey) {
+    } else if (Message.keyState(known.identity, bundle.identity_pubkey) === "changed") {
         if (known.pending !== bundle.identity_pubkey) {
             known.pending = bundle.identity_pubkey;
             vault.save();
@@ -343,6 +346,7 @@ function rowMenu(key, row, e) {
 
 function closePopups() {
     document.querySelector(".row-menu")?.remove();
+    reply.closePicker();
     for (const [menu, button] of [["moreMenu", "moreBtn"], ["faces", "faceBtn"]]) {
         $(menu).hidden = true;
         $(button).setAttribute("aria-expanded", "false");
@@ -366,6 +370,7 @@ function keepDraft() {
 
 // Called after the new chat is open, so the right rules (1:1 or channel) are applied to the text.
 export function loadDraft(key) {
+    reply.clearReply();
     const draft = drafts[key];
     delete drafts[key];
     forcedByDlp = false;
@@ -483,8 +488,43 @@ function renderItem(item) {
             body: item.dir === "out" ? "Sensitive message (not kept on this device)" : "Sensitive message (opened once, not kept)",
             seal: item.wire ? { text: "Sensitive, disappears for " + current } : null, onSeal: () => showProtection(item) });
     }
-    return look.messageNode({ item, body: item.text, copy: () => copyText(item.text),
+    const copy = () => copyText(item.text);
+    const peer = current;
+    const onReply = () => reply.startReply(item, ...describe(item));
+    const onReact = (e) => react(peer, item, e);
+    // Only messages with an id (step 12.5) can be answered: not 🔒SM2 texts, sensitive or older ones.
+    const extras = item.mid ? { likes: reply.chips(item, me, onReact), onReply,
+        onMenu: (anchor) => reply.openPicker(anchor, { mine: (item.likes || {})[me], onReact, onReply, onCopy: copy }) } : {};
+    return look.messageNode({ item, body: item.text, copy, ...extras, quote: reply.quote(vault.data().history[peer] || [], item, describe, jumpTo),
         seal: { text: itemLabel(item), icon: item.via === "telegram" ? "plane" : "seal" }, onSeal: () => showProtection(item) });
+}
+
+// Who wrote a message and its first words, for quotes.
+function describe(item) { return [item.dir === "out" ? "You" : current, String(item.text || "").slice(0, 140)]; }
+
+// Draws one message again (its reactions changed).
+function redraw(peer, item) {
+    const node = peer === current ? [...$("thread").children].find((n) => n.sealedItem === item) : null;
+    if (node) node.replaceWith(renderItem(item));
+}
+
+// A reaction is an ordinary encrypted message with its own number. The same emoji again takes it back.
+let reacting = false;
+async function react(peer, item, e) {
+    if (reacting) return;
+    reacting = true;
+    try {
+        const body = Message.react(item, (item.likes || {})[me] === e ? "" : e);
+        const sent = await deliver(peer, JSON.stringify(body), { ...PLAIN, fmt: Message.FORMAT });
+        if (!sent) return;
+        const resp = await sent.request;
+        if (!resp.ok) return toast("Reaction not sent. " + await readError(resp), "danger");
+        Message.applyReaction(vault.data().history[peer] || [], body, me);
+        vault.save();
+        redraw(peer, item);
+    } catch (err) {
+        toast("Reaction not sent. Can't reach the server.", "danger");
+    } finally { reacting = false; }
 }
 
 function itemLabel(item) {
@@ -527,11 +567,13 @@ function showProtection(item) {
 // ======================================================================
 // Sending
 // ======================================================================
+const PLAIN = { is_sensitive: false, ttl_seconds: null, one_time_view: false, require_passphrase: false };
 let sensitive = false;
 let forcedByDlp = false;
 
 export function setSensitive(on) {
     sensitive = on;
+    if (on) reply.clearReply();          // sensitive messages leave no trace, so they can't quote or be quoted
     $("sensitiveBtn").setAttribute("aria-pressed", String(on));
     $("options").hidden = !on;
     $("composer").classList.toggle("hushed", on);
@@ -607,12 +649,53 @@ async function sealFor(peer, value, flags, channel) {
         require_passphrase: flags.require_passphrase,
         pad: Crypto.PAD_TEXT, // step 11.4: the text is padded to 256-byte blocks, so the server can't see its exact length
     };
+    if (flags.fmt) header.fmt = flags.fmt; // the text is a JSON body (message.js); signed like the rest of the header
     if (channel) header.channel = channel; // signed and authenticated like the rest of the header
     const messageKey = Crypto.deriveMessageKey(p.shared, counter);
     const envelope = Crypto.encryptEnvelope(myKeys.identity.privateKey, messageKey, value, header);
     Crypto.scrub(messageKey);
     const env = { header, nonce: envelope.nonceB64, ciphertext: envelope.ciphertextB64, signature: envelope.signatureB64 };
     return { header, env, envelope };
+}
+
+// Messages leave one at a time, in the order of their numbers. Otherwise a quick reaction could overtake the text before
+// it, and the receiver would have to refuse that text as a replay. Channels (workspace.js) use the same line.
+let line = Promise.resolve();
+export function inOrder(job) {
+    const run = line.then(job);
+    line = run.catch(() => {});
+    return run;
+}
+
+// Seals `value` for `peer` and posts it when it is its turn. Resolves as soon as the request is on its way:
+// { sealed, wire, request }, or null if it could not be sealed (the user was told why).
+function deliver(peer, value, flags) {
+    return new Promise((ok, fail) => {
+        inOrder(async () => {
+            const sealed = await sealFor(peer, value, flags);
+            if (!sealed) return ok(null);
+            const wire = JSON.stringify(sealed.env);
+            const request = api("/api/messages", {
+                method: "POST",
+                // No separate "sensitive" field for the server (the signed header in the payload is readable, though: see
+                // THREAT_MODEL). The timer is sent because the server deletes expired messages.
+                body: JSON.stringify({ recipient: peer, payload: wire, ttl_seconds: flags.ttl_seconds }),
+            });
+            ok({ sealed, wire, request });
+            // Wait for the answer before the next one goes, but not for ever if the network hangs.
+            await Promise.race([request.catch(() => {}), new Promise((r) => setTimeout(r, 20000))]);
+        }).catch(fail);
+    });
+}
+
+// A message that could not be sent goes back into its own chat's box (or that chat's draft).
+export function putBack(key, text, target, wasSensitive) {
+    if (openKey() === key && !$("text").value) {
+        $("text").value = text;
+        if (wasSensitive) setSensitive(true);
+        reply.setTarget(target);
+        onType();
+    } else if (!drafts[key]) drafts[key] = { text, sensitive: !!wasSensitive };
 }
 
 export async function send() {
@@ -624,24 +707,45 @@ export async function send() {
 
     const isSensitive = sensitive || DLP.scan(value).detected;
     const ttl = isSensitive ? selectedTtl() : null;
-    const sealed = await sealFor(peer, value, {
+    const mid = isSensitive ? undefined : Message.newId();
+    const target = isSensitive ? null : reply.getTarget();
+    const flags = {
+        fmt: isSensitive ? undefined : Message.FORMAT,
         is_sensitive: isSensitive,
         ttl_seconds: ttl,
         one_time_view: isSensitive ? $("oneTime").checked : false,
         require_passphrase: isSensitive && $("askPass").checked,
-    });
-    if (!sealed) return;
-    const { header, env, envelope } = sealed;
-    const wire = JSON.stringify(env);
+    };
 
-    // Clear the composer right away, then play the seal animation while the request is in flight.
+    // Clear the composer right away (a second Enter must not send it twice, and the user may open another chat now).
     clearText();
+    reply.clearReply();
     setSensitive(false);
+    let sent = null;
+    try {
+        sent = await deliver(peer, isSensitive ? value : JSON.stringify(Message.text(mid, value, target)), flags);
+    } catch (e) {
+        toast("Not sent. Try again.", "danger");
+    }
+    if (!sent) return putBack(peer, value, target, isSensitive);
+    const { header, envelope } = sent.sealed;
+    const { wire, request } = sent;
+    const item = { dir: "out", text: value, mid, re: target ? target.mid : undefined, rh: target ? target.print : undefined, ts: header.timestamp, wire, sensitive: isSensitive };
+    const failure = (resp) => (resp ? readError(resp) : "Can't reach the server.");
+
+    if (current !== peer) {            // another chat was opened meanwhile: nothing to animate, never draw it there
+        const resp = await request.catch(() => null);
+        if (!resp || !resp.ok) { toast("Your message to " + peer + " was not sent. " + await failure(resp), "danger"); return putBack(peer, value, target, isSensitive); }
+        keepSent(peer, item);
+        if (current === peer) renderThread();
+        return;
+    }
     fresh = null;
     $("thread").querySelector(".new-line")?.remove();
 
+    // Play the seal animation while the request is in flight.
     const words = el("span", { class: "words", text: value });
-    const node = look.messageNode({ item: { dir: "out", ts: header.timestamp }, body: words });
+    const node = look.messageNode({ item: { dir: "out", ts: header.timestamp }, body: words, quote: reply.quote(vault.data().history[peer] || [], item, describe, jumpTo) });
     const bubble = node.querySelector(".bubble");
     const meta = node.querySelector(".meta");
     meta.append(el("span", { class: "spinner mini" }), el("span", { class: "sr-only", text: "Encrypting" }));
@@ -649,12 +753,6 @@ export async function send() {
     place(node, header.timestamp, true);
 
     const scrambled = envelope.ciphertextB64.slice(0, Math.max(16, Math.min(value.length + 12, 64)));
-    const request = api("/api/messages", {
-        method: "POST",
-        // No readable "sensitive" flag for the server: it is inside the encrypted header. The timer is sent because the
-        // server deletes expired messages; that timer is the one hint left (see THREAT_MODEL).
-        body: JSON.stringify({ recipient: peer, payload: wire, ttl_seconds: ttl }),
-    });
     await scramble(words, value, scrambled, 380);
     await sleep(200);
 
@@ -664,19 +762,22 @@ export async function send() {
     bubble.classList.remove("sealing");
 
     if (!resp || !resp.ok) {
-        const why = resp ? await readError(resp) : "Can't reach the server.";
+        const why = await failure(resp);
         meta.replaceChildren(icon("alert", "icon-sm"), el("span", { class: "failed", text: "Not sent. " + why }));
         node.classList.add("failed");
         return;
     }
 
-    const item = { dir: "out", text: value, ts: header.timestamp, wire, sensitive: isSensitive };
-    if (isSensitive) delete item.text; // sensitive text is never written to this device
-    vault.addHistory(peer, item);
-    vault.save();
+    keepSent(peer, item);
     // Left this chat while it was sending: the message is drawn from the history when the chat is opened again.
     if (node.isConnected) node.replaceWith(renderItem(item)); else if (current === peer) renderThread();
     if (isSensitive) toast(peer + " can open it for a short time. It isn't kept here.");
+}
+
+function keepSent(peer, item) {
+    if (item.sensitive) delete item.text; // sensitive text is never written to this device
+    vault.addHistory(peer, item);
+    vault.save();
     renderChatList();
 }
 
@@ -699,7 +800,8 @@ async function poll() {
             if (!me) break;                       // signed out while we were working through the list
             const id = m.id + "@" + m.created_at;
             if (vault.isProcessed(id)) continue;
-            await handleIncoming(m, id);
+            // One damaged message must never hold up the ones behind it.
+            try { await handleIncoming(m, id); } catch (e) { console.warn("A message could not be handled and was skipped."); }
         }
     } catch (e) {
         setLive(false);
@@ -745,9 +847,11 @@ async function takenOverByAnotherBrowser() {
     return true;
 }
 
+const reactedAt = {};             // at most one "reacted" message on screen per person every 10 s
 async function handleIncoming(m, id) {
     if (!me) return;
     const sender = m.sender; // set by the server from the sender's session, so it can't be faked
+    if (Message.badName(sender)) return done(m, id);
     let env;
     try { env = JSON.parse(m.payload); } catch (e) { env = null; }
     if (!env || !env.header || env.header.version !== 2) {
@@ -762,6 +866,11 @@ async function handleIncoming(m, id) {
     }
     if (header.sender !== sender || header.recipient !== me) {
         addNotice(sender, "Dropped a message whose sender or recipient didn't match its envelope.");
+        return done(m, id);
+    }
+
+    if (header.fmt !== undefined && (header.fmt !== Message.FORMAT || header.is_sensitive)) {
+        addNotice(sender, "Dropped a message from " + sender + " in a format this app doesn't know.");
         return done(m, id);
     }
 
@@ -781,7 +890,11 @@ async function handleIncoming(m, id) {
 
     // Replay check: every message number may be used only once and must go up.
     const seen = vault.data().seen[sender] || 0;
-    if (!Number.isInteger(header.counter) || header.counter <= seen) {
+    if (!Message.validNumber(header.counter)) {
+        addNotice(sender, "Dropped a message from " + sender + " with a message number that isn't valid.");
+        return done(m, id);
+    }
+    if (!Message.isNew(header.counter, seen)) {
         addNotice(sender, "Blocked a replayed message from " + sender + " (message number " + header.counter + " was already used).");
         return done(m, id);
     }
@@ -828,7 +941,26 @@ async function handleIncoming(m, id) {
     }
 
     vault.data().seen[sender] = header.counter;
-    const item = { dir: "in", text: plaintext, ts: header.timestamp, wire: m.payload };
+    let body = { text: plaintext };                              // no fmt: a plain text from before step 12.5
+    if (header.fmt) {
+        const items = vault.data().history[sender] || [];
+        body = Message.parse(plaintext);
+        if (!body || Message.find(items, body.mid)) {
+            addNotice(sender, "Dropped a message from " + sender + (body ? ": it reused the id of an earlier message." : " in a format this app doesn't know."));
+            return done(m, id);
+        }
+        if (body.t === "react") {
+            const item = Message.applyReaction(items, body, sender);  // the name comes from the checked signature
+            done(m, id);
+            if (item) redraw(sender, item);
+            if (item && body.e && sender !== current && Date.now() - (reactedAt[sender] || 0) > 10000) {
+                reactedAt[sender] = Date.now();
+                toast(sender + " reacted " + body.e);
+            }
+            return;
+        }
+    }
+    const item = { dir: "in", text: body.text, mid: body.mid, re: body.re, rh: body.rh, ts: header.timestamp, wire: m.payload };
     vault.addHistory(sender, item);
     if (sender !== current) addUnread(sender);
     done(m, id);
@@ -939,7 +1071,7 @@ export async function sealForTelegram() {
         toast("Too long for one Telegram message. Keep it under " + Sm2.MAX_TEXT_CHARS + " characters.", "danger");
         return;
     }
-    const sealed = await sealFor(peer, value, { is_sensitive: false, ttl_seconds: null, one_time_view: false, require_passphrase: false }, Sm2.CHANNEL);
+    const sealed = await sealFor(peer, value, PLAIN, Sm2.CHANNEL);
     if (!sealed) return;
     const text = Sm2.encode(sealed.env);
     if (text.length > Sm2.MAX_SEALED_CHARS) { toast("Too long for one Telegram message. Shorten it.", "danger"); return; }
@@ -1024,7 +1156,7 @@ export async function openSm2(pasted) {
     if (status === "changed") return { ok: false, review: true, peer: sender, text: sender + "'s security key changed. Review it in your chat with " + sender + ", then open the message again." };
     if (status === "bad" || !p.shared) return { ok: false, text: sender + "'s keys failed the signature check, so the message wasn't opened." };
 
-    if (!Number.isInteger(header.counter) || header.counter < 1) return { ok: false, text: "The message number is not valid." };
+    if (!Message.validNumber(header.counter)) return { ok: false, text: "The message number is not valid." };
 
     // 1. Tamper check first (signature + Poly1305 tag), so a changed copy is reported as tampered.
     const messageKey = Crypto.deriveMessageKey(p.shared, header.counter);
@@ -1080,7 +1212,7 @@ async function findPeople(q) {
         const resp = await api("/api/users");
         if (resp.ok) usersCache = { at: Date.now(), list: await resp.json() };
     }
-    return usersCache.list.filter((u) => u.includes(q) && u !== me);
+    return usersCache.list.filter((u) => u.includes(q) && u !== me && !Message.badName(u));
 }
 
 function personRow(name, note, onOpen) {
@@ -1131,7 +1263,7 @@ function clearSearch() {
     $("lists").hidden = false;
 }
 
-function jumpTo(item) {
+export function jumpTo(item) {
     const node = [...$("thread").children].find((n) => n.sealedItem === item);
     if (!node) return;
     node.scrollIntoView({ block: "center" });
@@ -1177,9 +1309,9 @@ export function wire() {
     popup("faceBtn", "faces");
     $("faces").append(..."😀 😂 🥲 😍 😎 🤔 😴 😭 😅 🙌 👍 👎 👏 🙏 💪 👀 ❤️ 💯 🎉 🔥 ☕ 📚 💻 ✨".split(" ").map((face) =>
         el("button", { type: "button", text: face, onclick: () => { const t = $("text"); t.setRangeText(face, t.selectionStart, t.selectionEnd, "end"); onType(); t.focus(); } })));
-    document.addEventListener("click", (e) => { if (!e.target.closest(".menu, .faces, .row-menu, #moreBtn, #faceBtn")) closePopups(); });
+    document.addEventListener("click", (e) => { if (!e.target.closest(".menu, .faces, .row-menu, .picker, .acts, #moreBtn, #faceBtn")) closePopups(); });
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closePopups();
+        if (e.key === "Escape") { closePopups(); if (!document.querySelector("dialog[open]")) reply.clearReply(); }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && me) { e.preventDefault(); $("search").focus(); }
     });
     // Side panels: the close button, or a click beside the panel.
@@ -1216,6 +1348,7 @@ export function wire() {
     $("openGo").addEventListener("click", openPasted);
     $("backBtn").addEventListener("click", () => $("appScreen").classList.remove("chat-open"));
     ws.wire();
+    reply.wire();
     // The curtain needs a sender's PUBLIC identity key for its honest "try to open it" attempt.
     curtain.wire((name) => {
         if (name === me) return myKeys.identity.publicKeyB64;

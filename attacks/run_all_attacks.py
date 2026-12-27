@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Unified Cybersecurity Skill Lab Attack Runner.
-Executes all 10 attack vectors against Client v1 and Client v2,
+Executes every attack against Client v1 and Client v2,
 prints a comparison matrix, and saves results into docs/RESULTS.md.
 """
 
@@ -40,6 +40,7 @@ import test_public_mode
 import test_password_reset
 import test_recovery
 import test_inbox_flood
+import test_reactions
 
 SERVER_URL = os.environ.get("SERVER_BASE", "http://127.0.0.1:8000")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -96,6 +97,7 @@ def run_suite():
         test_password_reset,
         test_recovery,
         test_inbox_flood,
+        test_reactions,
     ]
 
     results = []
@@ -218,6 +220,9 @@ def write_results_markdown(results):
         f.write("\n### Attack 19: Flood a 1:1 Inbox\n")
         f.write("- **Client v1 Result**: `flood accepted`. v1 stores every message anyone sends, with no limit, and returns the whole inbox at once.\n")
         f.write("- **Client v2 Defense**: `flood limited`. The server can't read messages, so it limits volume instead, the same way channels already did: 60 1:1 messages a minute per sender (429 after that), at most 1000 messages waiting in one inbox (429 for new ones, other inboxes unaffected), and one inbox fetch returns at most 500 (the app deletes what it handled and fetches the rest). To test the 1000 cap quickly, the test first writes 995 junk rows straight into the database. Limit: many accounts together can still fill one inbox up to the cap; new messages then wait, old ones are not lost.\n")
+        f.write("\n### Attack 20: Spy on or Fake a Reaction\n")
+        f.write("- **Client v1 Result**: `server reads it`. v1 has no reactions; sent the way a simple app would, as a readable message, the server sees who reacted to what.\n")
+        f.write("- **Client v2 Defense**: `hidden, fakes refused`. Replies and reactions travel inside the normal encrypted, signed envelope, so a reaction, a reply and a short text look alike in the database. Changed, relabelled, forged and replayed copies are refused, and so is every body that isn't exactly in the expected format. A reaction counts only for its checked sender, and quoted text is looked up in the receiver's own history, never taken from the sender. Limit: the server still sees that something was sent, and when.\n")
 
     print(f"\n📄 Results successfully recorded to {RESULTS_PATH}")
 

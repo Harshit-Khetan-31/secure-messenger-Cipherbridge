@@ -25,6 +25,7 @@ This report records the automated attack tests executed against **Client v1** (N
 | Take over via reset link | account taken over | account taken over | takeover blocked | takeover blocked | **✅ PASS** |
 | Steal the recovery copy | plaintext readable | plaintext readable | recovery copy protected | recovery copy protected | **✅ PASS** |
 | Flood a 1:1 inbox | flood accepted | flood accepted | flood limited | flood limited | **✅ PASS** |
+| Spy on or fake a reaction | server reads it | server reads it | hidden, fakes refused | hidden, fakes refused | **✅ PASS** |
 
 ---
 
@@ -105,3 +106,7 @@ This report records the automated attack tests executed against **Client v1** (N
 ### Attack 19: Flood a 1:1 Inbox
 - **Client v1 Result**: `flood accepted`. v1 stores every message anyone sends, with no limit, and returns the whole inbox at once.
 - **Client v2 Defense**: `flood limited`. The server can't read messages, so it limits volume instead, the same way channels already did: 60 1:1 messages a minute per sender (429 after that), at most 1000 messages waiting in one inbox (429 for new ones, other inboxes unaffected), and one inbox fetch returns at most 500 (the app deletes what it handled and fetches the rest). To test the 1000 cap quickly, the test first writes 995 junk rows straight into the database. Limit: many accounts together can still fill one inbox up to the cap; new messages then wait, old ones are not lost.
+
+### Attack 20: Spy on or Fake a Reaction
+- **Client v1 Result**: `server reads it`. v1 has no reactions; sent the way a simple app would, as a readable message, the server sees who reacted to what.
+- **Client v2 Defense**: `hidden, fakes refused`. Replies and reactions travel inside the normal encrypted, signed envelope, so a reaction, a reply and a short text look alike in the database. Changed, relabelled, forged and replayed copies are refused, and so is every body that isn't exactly in the expected format. A reaction counts only for its checked sender, and quoted text is looked up in the receiver's own history, never taken from the sender. Limit: the server still sees that something was sent, and when.

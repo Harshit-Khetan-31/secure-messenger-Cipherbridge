@@ -73,9 +73,9 @@ Aadhaar-like numbers, API keys) switches sensitive mode on by itself.
   text, which is why sealing happens inside the Mini App.
 
 ## 4. Attacks and results
-Eighteen attack modules in `attacks/` run each attack against v1 and v2 (`python attacks\run_all_attacks.py`).
-Latest run (also in [RESULTS.md](RESULTS.md)): **19/19 PASS**. Attacks 11–15 belong to the workspace extension (section 7),
-attacks 16–18 to public deployment, password reset and recovery (section 8).
+Twenty attack modules in `attacks/` run each attack against v1 and v2 (`python attacks\run_all_attacks.py`).
+Latest run (also in [RESULTS.md](RESULTS.md)): **20/20 PASS**. Attacks 11–15 belong to the workspace extension (section 7),
+attacks 16–19 to public deployment, password reset, recovery and flooding (section 8), attack 20 to replies and reactions.
 
 | Attack | v1 result | v2 result |
 | :--- | :--- | :--- |
@@ -268,9 +268,10 @@ victim's sign-in for a minute, and a very busy sign-up minute can be refused. We
 | 17 | `test_password_reset.py` | Guesses reset links, reuses used or expired links, fakes the `Host` header, resets an unconfirmed email, moves a confirmed email to a second account, probes whether an email has an account (answer and timing), and keeps using a stolen session after the reset. |
 | 18 | `test_recovery.py` | Reads the database for keys or words, reads or replaces someone else's copy, uses a wrong or someone else's phrase, changes the copy, sends oversized or malformed copies, floods the upload, and controls the email to reset a password. |
 | 19 | `test_inbox_flood.py` | Sends 1:1 messages as fast as possible from one account, fills one inbox to its cap, and fetches a huge inbox (audit fix, section 8.8). |
+| 20 | `test_reactions.py` | Reads, changes, forges and replays reactions and replies, and sends odd bodies from a modified app (step 12.5). |
 
-Alongside the 19 attack tests there are browser tests in `scripts/browser-tests` (`e2e_one_to_one`, `e2e_workspace`,
-`e2e_pwa`, `e2e_reset`, `e2e_recovery`, `e2e_sm2`, `e2e_miniapp_pin`, `e2e_curtain`). Results: 16 to 19 are PASS in [RESULTS.md](RESULTS.md), 19/19 in total.
+Alongside the 20 attack tests there are browser tests in `scripts/browser-tests` (`e2e_one_to_one`, `e2e_workspace`,
+`e2e_pwa`, `e2e_reset`, `e2e_recovery`, `e2e_sm2`, `e2e_miniapp_pin`, `e2e_curtain`, `e2e_replies`, `e2e_lab`). Results: 16 to 20 are PASS in [RESULTS.md](RESULTS.md), 20/20 in total.
 Limit of attack 16: it checks our server's answers, not Render or Telegram themselves.
 
 ### 8.7 Limitations of steps 9 and 10

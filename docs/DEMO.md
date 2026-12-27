@@ -48,7 +48,7 @@ Checklist for the laptop (needed for part 2 and part 5, and as the fallback):
    - Browser 2 (or a private window): http://127.0.0.1:8000/v2/ signed in as a second account, for example **harshit_khetan**
    - Phone: Telegram → your bot → **Open CipherBridge**, PIN entered, chat with **ishan** open
    - WhatsApp Web on the laptop (to receive the sealed text)
-5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 19/19 PASS (needs the laptop server, not the live site).
+5. **Run the attack suite once** (second terminal) so you know it is green: `python attacks\run_all_attacks.py` → 20/20 PASS (needs the laptop server, not the live site).
 6. Have [RESULTS.md](RESULTS.md) printed or open as a backup, the [screenshots](screenshots/README.md) ready in a folder,
    and your screen recording of one full rehearsal (Win+Alt+R records with the Xbox Game Bar; Win+Shift+R uses Snipping Tool).
 7. **For part 4b (workspace):**
@@ -69,18 +69,20 @@ On the live site use its address instead of `127.0.0.1` in parts 3 to 4b; part 2
 
 ### 3. v2 holds (2 min) — the two v2 browsers
 1. Send a message from one account to the other. It appears on the other side.
-2. Click the small lock line under the message (**Sent encrypted**). It opens "How this message was protected". "This is exactly what the server received: a counter, a nonce
-   and ciphertext. The server never had the key."
+2. Press the **server button** at the top right (or drag the line). "This is the same chat as our server sees it: who, when
+   and how big, but not the words." Tap an envelope: "I try a guessed key. Refused." Close it again.
 3. Click the **Not verified** chip. "Both screens show the same safety number. If someone swapped keys in the middle,
    the numbers would differ, and our app would turn the chat red and block sending."
-4. Turn on **Sensitive**, choose **30 s**, send it. Reveal it on the other side and let it burn. "View once, a timer,
+4. Press **+**, then **Sensitive message**, choose **30 s**, send it. Reveal it on the other side and let it burn. "View once, a timer,
    and the key is wiped. The server deletes it as well."
-5. Optional: type `4111 1111 1111 1111` — Sensitive switches on by itself (DLP).
+5. React to a message and reply to one. "These are encrypted too. The server can't tell a reaction from a message."
+6. Optional: open `/v2/lab/` and let a reviewer attack a message with their own hands (four attacks, no account).
+7. Optional: type `4111 1111 1111 1111` — Sensitive switches on by itself (DLP).
 
 ### 4. CipherBridge (1.5 min) — phone + laptop
-1. On the phone, in the chat with ishan, type a message and tap the **seal** button (next to Send). Tap **Copy**.
+1. On the phone, in the chat with ishan, type a message and tap **+**, then **Seal for Telegram**. Tap **Copy**.
 2. Send it to yourself on **WhatsApp**. Show it on WhatsApp Web: "WhatsApp only sees `🔒SM2:` gibberish."
-3. On the laptop as **ishan**: **Open a 🔒SM2 message** → paste → **Open**. The real message appears.
+3. On the laptop as **ishan**: your picture (top of the list) → **Open a 🔒SM2 message** → paste → **Open**. The real message appears.
 4. Paste the **same** text again → *"Replay blocked: you already opened message number …"*.
 5. Change one letter in the middle of the text and paste → refused (*"failed its tamper check"* or *"damaged"*,
    depending on where the change lands). "Nobody can change a sealed message without us noticing."
@@ -88,10 +90,10 @@ On the live site use its address instead of `127.0.0.1` in parts 3 to 4b; part 2
 
 ### 4b. Campus Secure Workspace (90 s, optional) — three Chrome profiles
 "After the first review we asked who would really use this. Answer: an exam cell sharing question papers."
-1. **examcell:** next to **Workspaces** click **New** ("Exam cell"), open it, **Invite**, copy the code. "The part after
+1. **examcell:** choose **Workspaces**, then **New workspace** ("Exam cell"), open it, **Invite**, copy the code. "The part after
    the dot is a fingerprint of my key, so a new member's app can check it's really me, not the server."
-2. **bob** and **mallory:** **Join** with the code. **examcell:** **Approve** both, then **New channel** ("Papers") with both.
-3. **examcell:** attach `question_paper.png` with the paperclip and send. **bob:** open it: his name is stamped across
+2. **bob** and **mallory:** **Workspaces**, then **Join with a code**. **examcell:** **Approve** both, then **New channel** ("Papers") with both.
+3. **examcell:** press **+**, **Photo or PDF**, choose `question_paper.png` and send. **bob:** open it: his name is stamped across
    it. "If this photo leaks, it says whose copy it was."
 4. **examcell:** **Remove** mallory. Post one more message. "Mallory's app gets nothing, and the server answers 404."
 5. Show storage: "The server holds only gibberish." Local disk (PowerShell):
@@ -106,7 +108,7 @@ On the live site use its address instead of `127.0.0.1` in parts 3 to 4b; part 2
    rough bucket." (Attack 11 also uploads small encrypted test files; they look the same.)
 6. Then part 5: the suite shows the five workspace rows (11–15) next to the first ten.
 
-### 5. All nineteen attacks (1 min) — laptop terminal, or RESULTS.md
+### 5. All twenty attacks (1 min) — laptop terminal, or RESULTS.md
 Run `python attacks\run_all_attacks.py`, or show the result you ran before. Point at two rows:
 - **MITM swaps keys:** v1 "succeeds silently", v2 "key change detected".
 - **Reuse old/stolen session:** v1 "no session needed", v2 "old/stolen token refused".

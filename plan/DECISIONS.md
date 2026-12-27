@@ -38,3 +38,5 @@ Format: date, decision, why, alternatives considered.
   them a quick hint; the 24-digit number stays the real check.
 - **2026-12-28: The planned "Server view" switch became a draggable curtain.** It shows only what this browser already has (nothing
   new is asked from the server), and never the text of a sensitive message.
+- **2026-12-28: Replies and reactions live inside the encrypted body.** No new endpoint or column, so the server can't tell them from
+  messages. Quotes send only an id and are looked up in the receiver's own history, so nobody can fake a quote.

@@ -36,7 +36,11 @@ v1 and the lab pages are switched off there, so the attack suite and the v1 demo
   that the server cannot open, so after a reset the same keys come back and contacts see no "key changed" (attacks 17 and 18).
   Only the keys are recovered, not chat history. Whoever has the words has the keys. Telegram accounts get neither.
 - **Public deployment (step 9):** Render + Litestream + Neon Object Storage, Telegram bot on a webhook (attack 16).
-- **Attack lab:** 19 attacks run against v1 and v2; latest run 19/19 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
+- **Replies and reactions (step 12.5):** in 1:1 chats and channels, inside the encrypted message. The server sees one more
+  message, not that it is a reaction (attack 20).
+- **Our server's side (step 12.3):** drag the line across any chat to see the same messages as the server stored them.
+- **Try to break it (`/v2/lab/`, step 12.4):** visitors attack a message themselves, without an account.
+- **Attack lab:** 20 attacks run against v1 and v2; latest run 20/20 PASS ([docs/RESULTS.md](docs/RESULTS.md)).
 
 ## 🧭 Architecture
 ```mermaid
@@ -187,10 +191,10 @@ python scripts/run_demo.py --no-telegram
 
 ### 3. Run the attack suite (second terminal)
 ```powershell
-python attacks\run_all_attacks.py    # expect 19/19 PASS
+python attacks\run_all_attacks.py    # expect 20/20 PASS
 ```
 ```bash
-python attacks/run_all_attacks.py    # expect 19/19 PASS
+python attacks/run_all_attacks.py    # expect 20/20 PASS
 ```
 
 ### 4. Optional: keep files in S3 (Floci, a local AWS emulator)
@@ -331,7 +335,7 @@ python attacks\run_all_attacks.py
 python attacks/run_all_attacks.py
 ```
 
-### Latest results (copied from [docs/RESULTS.md](docs/RESULTS.md), which the suite writes): 19/19 PASS
+### Latest results (copied from [docs/RESULTS.md](docs/RESULTS.md), which the suite writes): 20/20 PASS
 | Attack | v1 Expected | v1 Actual | v2 Expected | v2 Actual | Result |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | MITM swaps keys | succeeds silently | succeeds silently | key change detected | key change detected | **✅ PASS** |
@@ -378,6 +382,7 @@ Detailed technical explanations are preserved in [docs/RESULTS.md](docs/RESULTS.
 | 17 | Take over via reset link (`test_password_reset.py`) | v1 has no passwords: using a name is enough | same answer and speed for every email, 20 guessed links refused, used and expired (30 min) links refused, links ignore a fake Host header, only confirmed emails reset, an email confirmed on one account can't move to another, a reset ends every session |
 | 18 | Steal or abuse the recovery copy (`test_recovery.py`) | v1 has no keys; messages are plain text in the database | the database holds neither the private keys nor the phrase words, each user can only read and write their own copy, a wrong or someone else's phrase and a changed copy fail, after a password reset the phrase gives back the same keys (no "key changed"), oversized or malformed copies are refused, uploads are rate-limited |
 | 19 | Flood a 1:1 inbox (`test_inbox_flood.py`) | v1 stores and returns everything anyone sends | 60 messages a minute per sender (429), at most 1000 waiting per inbox (429), one fetch returns at most 500 |
+| 20 | Spy on or fake a reaction (`test_reactions.py`) | v1 has none; sent as a normal message, the server reads it | Replies and reactions are inside the encrypted, signed message; changed, forged, replayed or odd ones are refused |
 
 ---
 

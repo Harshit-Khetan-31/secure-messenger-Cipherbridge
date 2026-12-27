@@ -109,6 +109,28 @@ When `is_sensitive == true`:
    - If `require_passphrase == true`, recipient must provide their local passphrase.
    - Argon2id verifies recipient presence before unlocking the decrypted buffer in memory.
 
+## Replies and reactions (step 12.5)
+They travel **inside** the normal encrypted envelope; the server gets no new endpoint and no new column. The format and
+its rules are in one file, `frontend/shared/message.js`, used by the app, the `/v2/lab/` page and attack 20.
+- **Header:** a normal 1:1 text now carries `"fmt": 1`, which says the plaintext is a JSON body. The header is signed and
+  is the AEAD associated data, so removing or adding `fmt` is refused. Without `fmt` the plaintext is plain text: older
+  messages, sensitive messages and 🔒SM2 texts for Telegram.
+- **Bodies:** `{"t":"text","mid","text","re"?,"rh"?}` and `{"t":"react","to","h","e"}`. `mid` is 16 random bytes (22 base64url
+  characters), `re` and `to` are the `mid` of an earlier message, `rh` and `h` are that message's print (the first 22 base64url
+  characters of BLAKE2b over its words without the leak mark, or over the file hash), `e` is one of six fixed emoji or `""` to take it back.
+  Channel texts and files gain the same `mid` and `re`; the leak-mark check on channel texts is unchanged.
+- **Strict check:** unknown types, extra fields, bad ids and other emoji are refused, and so is a message that reuses an
+  id already in the chat.
+- **Same id, other words:** a dishonest channel member could send people different texts under one id. The print must match
+  too, so a reaction or answer to one text is never shown under another.
+- **Message numbers** must be 1 to 2^31-1 (libsodium's key derivation throws above that). Outgoing messages leave one at a
+  time in number order, so a quick reaction can't overtake a text and get it refused as a replay.
+- **Quotes:** only the id and print are sent. The quoted words are looked up in the receiver's own history, so nobody can put words
+  in someone's mouth. If the message isn't there, the app says so.
+- **Who reacted** is the sender whose signature was checked, never a name in the body. One reaction per person and message.
+- A reaction uses its own message number, so the replay, signature, key-change and member-list checks apply unchanged.
+- **Limits:** the server still sees that something was sent, when, and to whom. Sensitive messages can't be quoted or reacted to.
+
 ## Size padding and rough times (step 11.4)
 - **Texts:** the header carries `pad: 256`. Before encryption the text is padded with libsodium's `sodium.pad`
   (ISO/IEC 7816-4: a 0x80 byte, then zeros) up to a multiple of 256 bytes; after decryption `sodium.unpad` removes it.
@@ -177,8 +199,8 @@ header and ciphertext). Header:
 - **Counters:** one outgoing counter per recipient (`gout`) and one last-seen counter per sender (`gseen`), separate
   from 1:1 counters. A new counter is `max(last + 1, current time in seconds)`, so it keeps rising even if the browser
   lost its saved counters. The counters are saved before anything is sent. The receiver drops any counter ≤ `gseen`.
-- **Body** (the encrypted plaintext, JSON): `{"t": "text", "text": <text with leak mark>}` or
-  `{"t": "file", "id", "name", "size", "mime", "key", "hash"}`.
+- **Body** (the encrypted plaintext, JSON): `{"t": "text", "mid", "text": <text with leak mark>, "re"?, "rh"?}`, `{"t": "react", "to", "h", "e"}` or
+  `{"t": "file", "mid", "id", "name", "size", "mime", "key", "hash"}`.
 - All envelopes go in one `POST /api/channels/{id}/messages` as `items: [{recipient, payload}]`. The server stores
   them without the sender and with the time rounded down to the hour.
 - **Receiving** (`handleIncoming`): the envelope is dropped if `group.ws`/`group.ch` don't match the channel it arrived

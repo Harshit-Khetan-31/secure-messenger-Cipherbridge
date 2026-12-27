@@ -308,3 +308,10 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   (drag the line: the same chat as our server had it, built from the real stored envelopes; tap one = one guessed key, refused).
   Channel messages now keep one sealed copy (last 50 per channel, max 8 KB each) for that view. New browser test e2e_curtain.
   Restore point: git tag `before-redesign`. Next: 12.4 Try-to-break-it page at /v2/lab/.
+- 2026-12-28 LIVE: aad81a9 on Render (new design + curtain). After the first deploy browsers mixed old saved styles with the new page;
+  fixed with `Cache-Control: no-cache` on all page files. All 17 live files compared with the commit: identical.
+- 2026-12-28 steps 12.4 + 12.5 built and reviewed: `/v2/lab/` (four attacks by hand, real crypto.js and message.js), replies and
+  reactions in 1:1 chats and channels (`frontend/shared/message.js`, `web/js/reply.js`, header field `fmt`), attack 20
+  `test_reactions.py`, browser tests `e2e_replies` and `e2e_lab`. Crypto audit and security review done, findings fixed (see
+  LESSONS). After the fixes: suite 20/20, all 10 browser tests pass. Next: push to `mine upgrades`, Manual Deploy, live check.
+  Still open in 12.6: new screenshots, presentation PDF.

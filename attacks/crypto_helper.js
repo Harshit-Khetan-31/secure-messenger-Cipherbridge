@@ -11,6 +11,7 @@ window.crypto = global.crypto;
 require('../frontend/shared/vendor/libsodium.js');
 require('../frontend/shared/wordlist.js');
 require('../frontend/shared/crypto.js');
+const Message = require('../frontend/shared/message.js');
 
 const Crypto = window.Crypto;
 
@@ -57,6 +58,7 @@ async function main() {
             };
             // Step 11.4: pad like chat.js (pass "pad": false to build an old-style unpadded message).
             if (input.pad !== false) header.pad = Crypto.PAD_TEXT;
+            if (input.fmt) header.fmt = input.fmt;   // step 12.5: the text is a JSON body, like chat.js
             // 🔒SM2 texts for Telegram carry channel = "telegram" as the last header field, like chat.js.
             if (input.channel) header.channel = input.channel;
 
@@ -135,6 +137,18 @@ async function main() {
             console.log(JSON.stringify({ tag, text: input.text === undefined ? null : Crypto.addWatermark(input.text, tag) }));
         } else if (action === "read_watermark") {
             console.log(JSON.stringify({ tag: Crypto.readWatermark(input.text), clean: Crypto.stripWatermark(input.text) }));
+        } else if (action === "message_id") {
+            console.log(JSON.stringify({ id: Message.newId() }));
+        } else if (action === "message_parse") {         // the receiving app's strict check, on several bodies at once
+            console.log(JSON.stringify({ results: input.bodies.map((b) => Message.parse(b)) }));
+        } else if (action === "message_react") {         // applies checked reactions to a small history, like chat.js
+            const items = input.items;
+            for (const r of input.reactions) Message.applyReaction(items, r.body, r.who);
+            console.log(JSON.stringify({ items }));
+        } else if (action === "message_print") {
+            console.log(JSON.stringify({ print: Message.print(input.item) }));
+        } else if (action === "message_is_new") {
+            console.log(JSON.stringify({ results: input.pairs.map(([c, seen]) => Message.isNew(c, seen)) }));
         } else if (action === "key_tag") {
             console.log(JSON.stringify({ tag: Crypto.keyTag(input.identity_pub) }));
         } else if (action === "verify_roster") {

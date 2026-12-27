@@ -5,13 +5,13 @@ Read the root `CLAUDE.md` first. Detailed conventions are in `.claude/skills/fro
 | Folder | URL | Rule |
 |---|---|---|
 | `legacy-insecure/` | `/v1/` | Client v1. **Deliberately insecure. Only path fixes are allowed; never add security.** |
-| `web/` | `/v2/` | Client v2. `index.html` + `app.css` + ES modules in `web/js/` (`app.js` auth/boot, `chat.js` contacts/send/receive/🔒SM2, `sm2.js` the Telegram text format, `vault.js` encrypted local storage, `api.js`, `dom.js`, `look.js` colours/signs/bubbles, `hero.js` sign-in demo, `curtain.js` the server's side of a chat) |
+| `web/` | `/v2/` | Client v2. `index.html` + `app.css` + ES modules in `web/js/` (`app.js` auth/boot, `chat.js` contacts/send/receive/🔒SM2, `sm2.js` the Telegram text format, `vault.js` encrypted local storage, `api.js`, `dom.js`, `look.js` colours/signs/bubbles, `hero.js` sign-in demo, `curtain.js` the server's side of a chat, `reply.js` replies and reactions on screen); `lab/` = the "Try to break it" page at `/v2/lab/` |
 | `landing/` | `/` | Home page (served by `main.py` with `FileResponse`) |
-| `shared/` | `/shared/` | `crypto.js`, `dlp.js`, `ui.css` (design tokens + components, light/dark), `vendor/libsodium.js`. Shared by v2, the landing page, the Mini App and `attacks/crypto_helper.js` |
+| `shared/` | `/shared/` | `crypto.js`, `message.js` (what is inside an encrypted message, replay and key-change rules), `dlp.js`, `ui.css` (design tokens + components, light/dark), `vendor/libsodium.js`. Shared by v2, the landing page, the Mini App and `attacks/crypto_helper.js` |
 | `telegram-miniapp/` | `/tg/` | CipherBridge Mini App = the v2 client signed in through Telegram. `index.html` is **generated**: edit `web/index.html` or `auth.html`, then run `python scripts\build_miniapp.py`. `app.js` (Telegram login + PIN) imports `/v2/js/*.js` |
 
 - Plain JS with no build step and no CDN (the only exception is Telegram's own `telegram-web-app.js` in the Mini App).
-- Script order: `/shared/vendor/libsodium.js`, then `/shared/crypto.js`, then `/shared/dlp.js`, then `app.js`. Use absolute `/shared/` paths.
+- Script order: `/shared/vendor/libsodium.js`, then `/shared/crypto.js`, then `/shared/message.js` and `/shared/dlp.js`, then `app.js`. Use absolute `/shared/` paths.
 - Pages load the modules from `/v2/m/` (the same folder as `web/js/`). Never import the same module through both `/v2/js/` and `/v2/m/`: it would load twice.
 - Crypto only through `shared/crypto.js`. Any API change must keep `attacks/crypto_helper.js` working. Run the suite.
 - **No `innerHTML` with dynamic data** in v2 or the Mini App. Use the `el()` helper in `web/js/dom.js` (textContent only). guard.mjs blocks it.

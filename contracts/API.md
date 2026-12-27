@@ -19,7 +19,8 @@ Telegram login: 10/min per Telegram account, and bad signatures 30/min per IP (o
 Telegram share: 20/min per user; PUBLIC_MODE adds login 10/min per username and 60 NEW accounts/min in total, where
 failed sign-ups don't count and the per-IP register limit is skipped because behind the host's proxy it is shared), `502` = Telegram refused or couldn't be reached, `503` = Telegram not set up.
 
-Names starting with `tg_` are reserved for Telegram accounts (`tg_<telegram user id>`): `/api/register` and `/api/v1/register` refuse them (400)
+Names starting with `tg_` are reserved for Telegram accounts (`tg_<telegram user id>`), and `constructor` and `__proto__` are refused by `/api/register` (400) because they are
+built-in names in JavaScript. For `tg_` names, `/api/register` and `/api/v1/register` refuse them (400)
 and `/api/login` always answers 401 for them.
 
 ## v2 endpoints (`/api`)

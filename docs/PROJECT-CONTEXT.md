@@ -14,7 +14,7 @@ everything) and **v2** is a hardened end-to-end encrypted messenger. **CipherBri
 Telegram as a Mini App with a bot, which can seal a message into a `🔒SM2:` text that is safe to paste into any chat
 (Telegram, WhatsApp). v2 also has encrypted team workspaces (channels, files, leak tracing), optional email with password
 reset, and an 8-word recovery phrase that keeps the keys through a reset. It runs publicly on Render. Eighteen automated
-attack programs attack both versions; a test passes only if v1 breaks **and** v2 holds. Latest result: **19/19 PASS**.
+attack programs attack both versions; a test passes only if v1 breaks **and** v2 holds. Latest result: **20/20 PASS**.
 Live site: https://secure-messenger-cipherbridge.onrender.com
 
 ## 2. Tech stack
@@ -93,7 +93,7 @@ Web addresses: `/` home page · `/v1/` insecure client · `/v2/` secure client �
   tamper refused; safety numbers matched between phone and laptop.
 - **Why the bot can't encrypt for you:** text typed to a bot reaches Telegram and the bot unencrypted, and the bot has no private keys.
 
-## 8. The 19 attacks (all PASS)
+## 8. The 20 attacks (all PASS)
 | # | Attack (file in `attacks/`) | v1 result | v2 result | Why v2 holds |
 | --- | --- | --- | --- | --- |
 | 1 | MITM key swap (`test_mitm_key_swap.py`) | succeeds silently | key change detected | TOFU + red warning blocks sending; server swaps keys directly in the DB |
@@ -115,6 +115,7 @@ Web addresses: `/` home page · `/v1/` insecure client · `/v2/` secure client �
 | 17 | Take over via reset link (`test_password_reset.py`) | account taken over | takeover blocked | random single-use short-lived tokens stored as hashes, same answer for unknown emails, reset ends all sessions |
 | 18 | Steal the recovery copy (`test_recovery.py`) | plaintext readable | recovery copy protected | database holds no keys or words, own copy only, same keys after reset |
 | 19 | Flood a 1:1 inbox (`test_inbox_flood.py`) | flood accepted | flood limited | 60/min per sender, 1000 waiting per inbox, 500 per fetch |
+| 20 | Spy on or fake a reaction (`test_reactions.py`) | server reads it | hidden, fakes refused | inside the encrypted envelope, strict body check, quotes from own history |
 
 Honesty checks: v2 was deliberately weakened (Telegram age check removed, hash check removed, an `innerHTML` line added) and
 the matching tests failed (checked when there were 10 attacks). Browser tests (Playwright) are in `scripts/browser-tests`.
@@ -185,7 +186,7 @@ Main path: the live site. Fallback and v1 parts: laptop. Laptop setup: `python s
 1. Idea (home page). 2. v1 falls: open `/api/v1/messages/bob_v1demo` → card number and OTP with no login.
 3. v2 holds: send a message, open the lock line (server only had ciphertext), safety number, 30 s sensitive message burns,
 DLP. 4. CipherBridge: seal on phone → WhatsApp shows gibberish → open on laptop → paste again = "Replay blocked" → change a
-letter = refused. 5. Show 19/19. 6. Limits and next steps.
+letter = refused. 5. Show 20/20. 6. Limits and next steps.
 Troubleshooting: black screen in Telegram = old button, use the blue CipherBridge menu button; new PIN = new tunnel address.
 
 ## 13. Likely teacher questions (short answers)

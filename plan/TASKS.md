@@ -25,6 +25,6 @@ Each step has a ready prompt in `prompts/`.
   - [x] 12.1 Clickable samples in `design/mockups/` (local only): the user picked "Clean chat" (2026-12-28)
   - [x] 12.2 Chosen design in the real app (web, landing page, Mini App)
   - [x] 12.3 Server view: a draggable curtain in every chat (`curtain.js`, test `e2e_curtain`)
-  - [ ] 12.4 Try-to-break-it page at `/v2/lab/`
-  - [ ] 12.5 Replies and reactions, attack 20
+  - [x] 12.4 Try-to-break-it page at `/v2/lab/`
+  - [x] 12.5 Replies and reactions, attack 20
   - [ ] 12.6 Docs, screenshots, presentation PDF, full test
