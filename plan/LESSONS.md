@@ -32,3 +32,4 @@ One line per bug: `date: bug -> cause -> rule that prevents it`.
 - 2026-12-28: Review: an account named "constructor" confused the apps of people it wrote to -> plain JS objects already have a "constructor" entry -> refuse such names at sign-up and in the app (attack 20).
 - 2026-12-28: Review: a quick reaction could overtake the text before it, and the text was then refused as a replay -> two send paths took numbers separately -> every numbered message leaves through one ordered line.
 - 2026-12-28: Review: opening another chat while a message was being sealed could draw it in the wrong chat -> code after an await used the currently open chat -> remember the contact before the first await.
+- 2026-12-28: The user thought the theme button, the Telegram opener and extra channels were missing, but all three existed inside panels -> the redesign tidied main actions away -> keep every demo feature one visible click from the main screen.

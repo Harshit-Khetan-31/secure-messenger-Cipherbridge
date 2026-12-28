@@ -82,7 +82,7 @@ On the live site use its address instead of `127.0.0.1` in parts 3 to 4b; part 2
 ### 4. CipherBridge (1.5 min) — phone + laptop
 1. On the phone, in the chat with ishan, type a message and tap **+**, then **Seal for Telegram**. Tap **Copy**.
 2. Send it to yourself on **WhatsApp**. Show it on WhatsApp Web: "WhatsApp only sees `🔒SM2:` gibberish."
-3. On the laptop as **ishan**: your picture (top of the list) → **Open a 🔒SM2 message** → paste → **Open**. The real message appears.
+3. On the laptop as **ishan**: **Open a Telegram message** (above the chat list) → paste → **Open**. The real message appears.
 4. Paste the **same** text again → *"Replay blocked: you already opened message number …"*.
 5. Change one letter in the middle of the text and paste → refused (*"failed its tamper check"* or *"damaged"*,
    depending on where the change lands). "Nobody can change a sealed message without us noticing."

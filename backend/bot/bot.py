@@ -80,7 +80,7 @@ async def sealed_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             url = candidate
     note = ("This is a sealed CipherBridge message. Telegram and this bot can only see the scrambled text.\n"
             + ("Tap Decrypt to open it." if url != miniapp_url()
-               else "It's too long for a button: open CipherBridge, tap Open a 🔒SM2 message and paste it."))
+               else "It's too long for a button: open CipherBridge, tap Open a Telegram message and paste it."))
     await update.effective_message.reply_text(note, reply_markup=open_button("Decrypt", url))
 
 

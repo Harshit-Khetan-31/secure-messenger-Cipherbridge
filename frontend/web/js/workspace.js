@@ -449,6 +449,17 @@ export function channelRows() {
     });
 }
 
+// Only the workspace's admin can add channels: every channel's member list is signed with the admin's key.
+function addChannelRow(w) {
+    if (w.role !== "admin" || w.status !== "ok") return null;
+    return el("button", { type: "button", class: "list-btn new-ch", onclick: async () => {
+        try {
+            await refresh();                                  // newest member list first
+            if (spaces[w.id]) await createChannel(spaces[w.id]);
+        } catch (e) { toast(e.message, "danger"); }
+    } }, icon("plus"), "New channel");
+}
+
 // "Workspaces" shows every workspace with its channels. The other views show only workspaces that need a look:
 // someone waiting for approval, or a member list that didn't check out.
 export function paintGroups(filter) {
@@ -466,7 +477,7 @@ export function paintGroups(filter) {
             w.pending.length ? el("span", { class: "wait", text: w.pending.length + " waiting" }) : null,
             el("span", { class: "tag", text: w.role === "admin" ? "Manage" : "Members" }));
         const note = w.status === "ok" ? null : el("p", { class: "ws-note" + (w.status === "bad" ? " danger" : ""), text: w.note });
-        return el("div", { class: "ws-group" }, head, note, ...(all ? Object.values(w.channels).map(channelRow) : []));
+        return el("div", { class: "ws-group" }, head, note, ...(all ? Object.values(w.channels).map(channelRow) : []), all ? addChannelRow(w) : null);
     }));
 }
 
@@ -510,7 +521,8 @@ function openWorkspace(id) {
     const actions = w.role === "admin"
         ? [btn("Invite", "quiet", () => invite(w)), btn("New channel", "quiet", () => createChannel(w)), btn("Close", "primary", closePanel)]
         : [btn("Close", "primary", closePanel)];
-    showPanel(w.name, "Only these people can be added to channels. The list is signed by " + w.admin + ": if the server changes it, your app notices and stops using it.", rows, actions);
+    showPanel(w.name, "Only these people can be added to channels. The list is signed by " + w.admin + ": if the server changes it, your app notices and stops using it."
+        + (w.role === "admin" ? "" : " Only " + w.admin + " can add channels."), rows, actions);
 }
 
 // ======================================================================

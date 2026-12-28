@@ -322,3 +322,6 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
   password). One drawing for all pages: `frontend/shared/logo.svg`; browser tab: `web/icons/favicon.svg` (bigger dots); phone icons are drawn
   from `web/icons/icon.svg`. Suite 20/20 PASS; browser tests theme, pwa, lab, miniapp_pin, one_to_one pass. Older screenshots
   still show the old logo.
+- 2026-12-28 easier to find: "Open a Telegram message" is back above the chat list (was in You > settings), and a workspace's admin has a
+  "New channel" button under its channels (was only inside the Manage panel). Members are told only the admin can add channels.
+  No server or crypto change. New browser test e2e_channels; channels, sm2, workspace, replies, theme, miniapp_pin pass. Suite 20/20.

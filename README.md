@@ -264,7 +264,7 @@ Use three browsers or Chrome profiles (private windows delete keys when closed):
 
 CipherBridge is the v2 messenger inside Telegram. Write a message, tap **Seal for Telegram**, and paste the
 `🔒SM2:...` text into any Telegram chat. Telegram only stores the scrambled text; the receiver opens it with
-**Open a 🔒SM2 message** (in the Mini App or at `/v2/`). The bot never sees readable text.
+**Open a Telegram message** (in the Mini App or at `/v2/`). The bot never sees readable text.
 
 1. **Create the bot.** In Telegram, open @BotFather, send `/newbot`, pick a name and a username ending in `bot`.
    Copy the token it gives you. Also send `/setinline`, tap your bot (or type its name with `@`), and type `Seal a message`.
@@ -276,7 +276,7 @@ CipherBridge is the v2 messenger inside Telegram. Write a message, tap **Seal fo
    (`--protocol http2`, because some networks block QUIC) and the bot, and passes the new tunnel address to the bot,
    so you never copy it by hand. Ctrl+C stops all three.
 5. In Telegram, open your bot and press **Start**, then **Open CipherBridge**. Choose a PIN; your keys are made on the phone.
-6. To receive: forward a `🔒SM2:` message to the bot and tap **Decrypt**, or paste it into **Open a 🔒SM2 message**
+6. To receive: forward a `🔒SM2:` message to the bot and tap **Decrypt**, or paste it into **Open a Telegram message**
    (Mini App or `/v2/`).
 
 Manual way (three terminals): server, `cloudflared tunnel --protocol http2 --url http://localhost:8000`, then set

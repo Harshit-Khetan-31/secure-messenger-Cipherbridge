@@ -38,7 +38,7 @@ def seal(page, text):
 
 
 def try_open(page, sealed):
-    page.click("#youBtn"); page.click("#openSm2Btn")
+    page.click("#openSm2Btn")
     page.fill("#openInput", sealed)
     page.click("#openGo")
 

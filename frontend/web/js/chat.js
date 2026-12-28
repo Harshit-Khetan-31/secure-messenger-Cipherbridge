@@ -1342,7 +1342,7 @@ export function wire() {
     $("protectClose").addEventListener("click", () => $("protectDialog").close());
     $("sealBtn").addEventListener("click", () => { closePopups(); sealForTelegram(); });
     $("sealClose").addEventListener("click", () => $("sealDialog").close());
-    $("openSm2Btn").addEventListener("click", () => { $("youDialog").close(); promptOpen(""); });
+    $("openSm2Btn").addEventListener("click", () => promptOpen(""));
     $("openCancel").addEventListener("click", () => $("openDialog").close());
     $("openForm").addEventListener("submit", (e) => { e.preventDefault(); openPasted(); });
     $("openGo").addEventListener("click", openPasted);
