@@ -318,3 +318,7 @@ no lab pages), Telegram webhook route with secret header, Dockerfile/start.sh/re
 - 2026-12-28 light / dark button: it was only inside You > settings, so the user couldn't find it. Now also on the home page, the
   sign-in page and above the chat list (`frontend/shared/theme.js`, loaded in <head> so there is no flash of the wrong
   colours). Not in the Mini App: Telegram picks the theme. New browser test e2e_theme. Suite 19/19 PASS. Next: the user picks a logo.
+- 2026-12-28 new logo, picked by the user from five: the "talking lock" (padlock whose body is a speech bubble; dots = typing and a hidden
+  password). One drawing for all pages: `frontend/shared/logo.svg`; browser tab: `web/icons/favicon.svg` (bigger dots); phone icons are drawn
+  from `web/icons/icon.svg`. Suite 20/20 PASS; browser tests theme, pwa, lab, miniapp_pin, one_to_one pass. Older screenshots
+  still show the old logo.

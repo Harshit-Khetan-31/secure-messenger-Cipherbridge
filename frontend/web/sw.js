@@ -8,7 +8,7 @@
  *  - no messages, keys or tokens are ever stored by this script (the encrypted vault in localStorage is separate).
  * Users still have to trust the code our server sends; installing the app does not change that.
  */
-const CACHE = "sm-offline-v2";
+const CACHE = "sm-offline-v3";
 const OFFLINE_FILES = ["/v2/offline.html", "/shared/ui.css", "/v2/icons/icon.svg"];
 
 self.addEventListener("install", (event) => {

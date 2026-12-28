@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="referrer" content="no-referrer">
     <title>CipherBridge</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234350d6'/%3E%3Crect x='10' y='15' width='12' height='9' rx='2' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M12.5 15v-2.5a3.5 3.5 0 0 1 7 0V15' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+    <link rel="icon" href="/v2/icons/favicon.svg">
     <link rel="stylesheet" href="/shared/ui.css?v=2">
     <link rel="stylesheet" href="/v2/app.css?v=2">
     <link rel="stylesheet" href="miniapp.css?v=2">
@@ -53,7 +53,7 @@
     <!-- This block replaces the web sign-in screen. scripts/build_miniapp.py copies it into index.html. -->
     <main class="screen" id="authScreen">
         <div class="tg-auth">
-            <div class="tg-top"><span class="brand-mark tg-mark"><svg class="icon"><use href="#i-lock"/></svg></span>
+            <div class="tg-top"><svg class="brand-mark tg-mark" aria-hidden="true"><use href="/shared/logo.svg#mark"/></svg>
                 <span>Telegram only carries sealed text</span></div>
             <h1 id="tgTitle">CipherBridge</h1>
             <p class="lede" id="tgLede">End-to-end encrypted messages inside Telegram. Telegram only carries scrambled text.</p>
@@ -120,7 +120,7 @@
         <section class="convo" id="convo">
             <div class="empty-convo" id="convoEmpty">
                 <div>
-                    <span class="brand-mark"><svg class="icon"><use href="#i-lock"/></svg></span>
+                    <svg class="brand-mark" aria-hidden="true"><use href="/shared/logo.svg#mark"/></svg>
                     <h2>Pick a chat</h2>
                     <p>Your messages are locked on this device before they leave it.</p>
                     <button class="btn btn-primary" id="emptyNewBtn"><svg class="icon icon-sm"><use href="#i-pen"/></svg>New chat</button>

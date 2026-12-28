@@ -4,7 +4,7 @@
 .band::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgb(255 255 255 / 0.06); -webkit-mask: var(--doodle); mask: var(--doodle); }
 .band :focus-visible { outline-color: #fff; }
 .top { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
-.band .brand-mark { background: #fff; color: var(--brand); }
+.band .brand-mark { color: #fff; }
 .top .btn { background: #fff; color: var(--brand); }
 .lead { display: grid; gap: 10px; padding-top: 14px; }
 .lead h1 { font-size: clamp(34px, 5vw, 52px); line-height: 1.05; font-weight: 750; letter-spacing: -0.028em; }

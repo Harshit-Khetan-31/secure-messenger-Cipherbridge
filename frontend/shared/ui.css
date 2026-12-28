@@ -274,10 +274,10 @@ dialog.dialog::backdrop { background: var(--scrim); animation: fade-in var(--t-m
 :root[data-theme="dark"] .avatar { background: hsl(var(--h) 32% 27%); color: hsl(var(--h) 85% 85%); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .avatar { background: hsl(var(--h) 32% 27%); color: hsl(var(--h) 85% 85%); } }
 
-/* ---------- Brand: the lock in a speech-bubble corner ---------- */
+/* ---------- Brand: the talking lock (logo.svg), drawn in one colour ---------- */
 a.btn { text-decoration: none; }
 .brand { display: flex; align-items: center; gap: 11px; font-weight: 650; font-size: 17px; color: inherit; text-decoration: none; }
-.brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px 13px 13px 4px; background: var(--accent); color: var(--on-accent); }
+.brand-mark { display: block; flex: none; width: 40px; height: 40px; color: var(--accent); }
 
 /* Respect "reduce motion" in the OS: keep state changes, drop movement. */
 @media (prefers-reduced-motion: reduce) {
